@@ -37,13 +37,6 @@ import traceback
 
 from app.core import memory, offload
 
-if __name__ == '__mp_main__' and sys.platform == 'win32':
-    import faulthandler
-    _trace_file = open(Path(os.environ['HOME']) / 'worker-stack.txt', 'a')
-    _trace_file.write('worker module imported\n')
-    _trace_file.flush()
-    faulthandler.dump_traceback_later(3, file=_trace_file)
-
 POLL_SECONDS, FETCH_TIMEOUT = 5, 6
 MAX_FRAMES_PER_BATCH = 8
 TRIM_SECONDS = 45
@@ -57,6 +50,20 @@ class Channel:
         self.out = os.fdopen(os.dup(1), "wb", buffering=0)
         os.dup2(2, 1)
         sys.stdout = sys.stderr
+        if sys.platform == 'win32':
+            # dup2 changes the CRT descriptor, but spawned Windows children use
+            # native standard handles. Keep their output off our frame pipe and
+            # their input off the command pipe that the reader thread owns.
+            import ctypes
+            from ctypes import wintypes
+            import msvcrt
+            self.null_input = open(os.devnull, 'rb')
+            kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+            kernel.SetStdHandle.argtypes = (wintypes.DWORD, wintypes.HANDLE)
+            kernel.SetStdHandle.restype = wintypes.BOOL
+            for stream, fd in ((-10, self.null_input.fileno()), (-11, 1), (-12, 2)):
+                if not kernel.SetStdHandle(stream, msvcrt.get_osfhandle(fd)):
+                    raise ctypes.WinError(ctypes.get_last_error())
         self.lock = threading.Lock()
 
     def send(self, header, payload=b""):

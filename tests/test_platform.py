@@ -207,11 +207,8 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         with unittest.mock.patch('app.core.sandbox.log.info') as messages:
             await plugins_api.enable(self.runtime, self.store, self.manager, 'offload_probe')
             host = self.runtime.sandboxes['offload_probe']
-            # Cold Windows CI interpreters can outlast one six-second provider
-            # attempt; allow the normal retry rather than testing boot speed.
-            ready = await self.until(lambda: host.state == 'running' and host.available, 15)
-            traces = [(str(p), p.read_text()) for p in Path(self.directory.name).rglob('bootstrap-*.txt')]
-            self.assertTrue(ready, (host.state, host.error, messages.call_args_list[-80:], traces))
+            self.assertTrue(await self.until(lambda: host.state == 'running' and host.available),
+                            (host.state, host.error, messages.call_args_list[-8:]))
         self.runtime.preview('offload_probe')
         self.assertTrue(await self.until(lambda: host.frame is not None
                                         and host.frame.getpixel((0, 0)) == (0, 255, 0)))

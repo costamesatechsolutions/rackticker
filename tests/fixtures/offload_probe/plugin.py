@@ -1,8 +1,5 @@
 import json
 import os
-import sys
-import asyncio
-import subprocess
 
 from rackticker import Module, Plugin, Provider, Snapshot, new_frame, offload
 
@@ -16,17 +13,7 @@ class Feed(Provider):
         pass
 
     async def fetch(self):
-        task = asyncio.create_task(offload(parse, '{"ok": true}'))
-        if sys.platform == 'win32':
-            await asyncio.sleep(2)
-            from app.core import offload as implementation
-            workers = list(implementation._pool._processes.values())
-            ids = [p.pid for p in workers]
-            print('WORKERS', [(p.pid, p.is_alive(), p.exitcode) for p in workers], file=sys.stderr)
-            command = 'Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -in @(' + ','.join(map(str,ids)) + ') } | Select-Object ProcessId,CommandLine | Format-List'
-            result = await asyncio.to_thread(subprocess.run, ['powershell', '-NoProfile', '-Command', command], capture_output=True, text=True, timeout=3)
-            print('WORKER COMMAND', result.stdout, result.stderr, file=sys.stderr)
-        return Snapshot(await task)
+        return Snapshot(await offload(parse, '{"ok": true}'))
 
 
 class Screen(Module):

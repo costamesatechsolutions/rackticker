@@ -37,6 +37,10 @@ import traceback
 
 from app.core import memory, offload
 
+if __name__ == '__mp_main__' and sys.platform == 'win32':
+    import faulthandler
+    faulthandler.dump_traceback_later(3)
+
 POLL_SECONDS, FETCH_TIMEOUT = 5, 6
 MAX_FRAMES_PER_BATCH = 8
 TRIM_SECONDS = 45

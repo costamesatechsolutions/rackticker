@@ -1,5 +1,4 @@
 import json
-import faulthandler
 import os
 
 from rackticker import Module, Plugin, Provider, Snapshot, new_frame, offload
@@ -14,11 +13,7 @@ class Feed(Provider):
         pass
 
     async def fetch(self):
-        faulthandler.dump_traceback_later(3)
-        try:
-            return Snapshot(await offload(parse, '{"ok": true}'))
-        finally:
-            faulthandler.cancel_dump_traceback_later()
+        return Snapshot(await offload(parse, '{"ok": true}'))
 
 
 class Screen(Module):

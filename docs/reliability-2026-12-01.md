@@ -37,8 +37,8 @@ After deployment and the memory-setting reboot, an unprofiled 71-second exercise
 previewed F1, Launches and Traffic while restarting the Markets provider. All 70
 control requests answered: p95 40 ms, maximum 104 ms. No screens failed or sandboxes
 restarted during the exercise. Normal playlist playback subsequently visited
-Markets, F1, Departures, Quakes and ambient screens without another long stall in
-the initial observation window. One 1.8-second stall occurred during the first
+Markets, F1, Departures, Quakes and ambient screens without another long stall over
+more than 20 minutes of observation. One 1.8-second stall occurred during the first
 minute after boot, and a later flight render took 308 ms. This is an improvement,
 not evidence that every hitch or a multi-day failure is eliminated.
 
@@ -69,7 +69,9 @@ availability or prove continuous multi-day operation.
    separate from runtime failures; do not disable them automatically just because
    an external service or the racing PC is temporarily unavailable.
 
-The entire current community catalog is already installed. More plugins are not
+The entire current community catalog is already installed. The device's update
+check reported no available updates for the plugin repositories it checked.
+More plugins are not
 needed to address reliability. For variety without additional network dependencies,
 use the existing Arcade, Retro Savers, Aquarium, Chess and Blocks screens. A curated
 rotation of preferred live feeds plus a few offline screens is more useful than

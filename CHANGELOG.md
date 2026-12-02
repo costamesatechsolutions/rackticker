@@ -11,6 +11,8 @@ All notable changes will be recorded here. RackTicker uses Semantic Versioning.
   longer hold that sandbox's interpreter lock and make unrelated screens appear
   hung. Recycled parsing helpers warm the installed entry files before taking over.
   Helpers also return freed parsing heap to the system after each installed-plugin job.
+- Keep spawned Windows helpers' native standard handles off the sandbox frame
+  and command pipes so parsing workers can start and answer normally.
 - Sample plugin-process memory outside the display loop and reuse the result
   across screens sharing a process, rather than rereading `/proc` for every
   plugin in each status update.

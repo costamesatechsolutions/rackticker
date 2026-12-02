@@ -158,11 +158,11 @@ def printable(d):
             poly = Polygon()
             for r in rings:
                 poly = poly.symmetric_difference(r)
-            poly = poly.difference(sbox(-20, -20, S.POST_Z0, 120))
+            poly = poly.difference(sbox(-100, 0.01, S.POST_Z0, 120))   # hooks: checked as members
             lost = poly.difference(poly.buffer(-1.2, join_style=2).buffer(1.2, join_style=2)).area
             if lost > worst:
                 worst, wx = lost, x
-        check(f"{name}: no wall thinner than 2.4 mm (6 lines) behind the ear", worst < 1.0,
+        check(f"{name}: no wall thinner than 2.4 mm (6 lines) (hooks excepted)", worst < 1.0,
               f"largest thin area {worst:.2f} mm2")
     neck = Polygon(S.neck_outline(0, 0))
     check("hook neck section", neck.area > 15, f"{neck.area:.1f} mm2, {neck.bounds[2]-neck.bounds[0]:.1f} wide x "
@@ -173,7 +173,7 @@ def printable(d):
     b = sc.bounds
     apart = len(geoms) == 2 and not (geoms[0].bounds[1][1] >= geoms[1].bounds[0][1] and geoms[1].bounds[1][1] >= geoms[0].bounds[0][1])
     check("pair plate: both stands on one A1 mini plate", len(geoms) == 2 and (b[0][:2] >= 2).all() and (b[1][:2] <= 178).all()
-          and apart, f"plate bounds {b.round(1).tolist()}, parts at least 8 mm apart")
+          and apart, f"plate bounds {b.round(1).tolist()}, parts at least 6 mm apart")
     # left is the mirror of right
     r, l = d["stand_right"], d["stand_left"]
     lv = l.vertices.copy()
@@ -273,7 +273,7 @@ def fit(d):
 
     # fit tester matches the stand where it touches the ear
     ft = d["fit_test"]
-    clip = tm.creation.box(bounds=[[0, -11, -4], [S.X0 + 12.0, 95, S.POST_Z1]])
+    clip = tm.creation.box(bounds=[[0, -9, -4], [S.X0 + 12.0, 95, S.POST_Z1]])
     a = ft.intersection(clip)
     b = st.intersection(clip)
     same = abs(a.volume - b.volume) < 0.5
@@ -310,7 +310,7 @@ def stability(d):
                         c = sum(m * np.asarray(x) for m, x in items) / M
                         cases.append((M, c, rho_b, panel, pz_, pi, rho_s))
     y_shelf = -S.FOOT_H
-    zf, zr = S.FOOT_Z0, S.BASE_L
+    zf, zr = -S.TOE, S.BASE_L
     fwd = []
     back = []
     for M, c, *rest in cases:
@@ -322,7 +322,7 @@ def stability(d):
     ang, M, c, h, rest = worst
     top_h = P.RACK_H - y_shelf
     push = M / 1000 * 9.81 * (c[2] - zf) / top_h
-    check("forward tipping: centre of mass is behind the front edge of the plinths", worst[0] > 0,
+    check("forward tipping: centre of mass well behind the toe tips", worst[0] > 0,
           f"tips forward at {worst[0]:.1f} deg worst case, {best[0]:.1f} deg best case; "
           f"worst-case push at the top edge from behind to tip it: {push:.1f} N")
     check("backward tipping", min(back) > 25, f"tips back at {min(back):.1f} deg or more")
@@ -334,7 +334,7 @@ def stability(d):
         f"each LED panel {PANEL_G[0]:.0f}-{PANEL_G[1]:.0f} g (Robotshop lists 186 g) with its centre of mass 2 mm inside the front or back of its frame; Pi + HAT 40-90 g "
         f"at the board centre; stands {stand_vol:.1f} cm3 solid at 0.55-0.9 g/cm3 effective. Assembly mass "
         f"{min(t[1] for t in fwd):.0f}-{max(t[1] for t in fwd):.0f} g. Worst case: panels at the front of their frames, light Pi, "
-        f"light stands (panels {PANEL_G[1]:.0f} g); centre of mass {c[2] - zf:.1f} mm behind the plinth front edge and {h:.1f} mm above the shelf. "
+        f"light stands (panels {PANEL_G[1]:.0f} g); centre of mass {c[2] - zf:.1f} mm behind the toe tip and {h:.1f} mm above the shelf. "
         "Cables pulling, shelf slope and bumps are not modelled.")
     return worst, push
 

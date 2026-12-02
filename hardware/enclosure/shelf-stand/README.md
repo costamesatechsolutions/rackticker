@@ -6,12 +6,16 @@ that rack screws normally use. No screws, glue, magnets or clips.
 
 ![front](render/front.png)
 
-- **Front:** you see four small hook heads where rack screws would go, plus two
-  10 mm plinths under the ends, set 1 mm back from the face. Nothing sticks out
-  in front of the screen.
+- **Front:** you see four small hook heads where rack screws would go, and a
+  low toe under each end. Each toe is as wide as the ear (18 mm), reaches 22 mm
+  in front of the screen, and slopes from 9 mm tall at the face down to 3 mm at
+  the tip. The toes are what keep it from tipping forward.
 - **Behind:** each stand is a triangle: a post behind the ear, a base on the
-  shelf and a diagonal strut. It reaches 78 mm behind the screen face. The Pi
+  shelf and a diagonal strut. It reaches 62 mm behind the screen face. The Pi
   cradle already reaches 140 mm back, so the stands don't make it any deeper.
+- **Shelf footprint:** 483 mm (19 in) wide and about 162 mm deep (22 mm of toe in front
+  of the screen plus the cradle behind it). Leave some room behind for the power
+  cable.
 - **Parts:** 2 stands (a left and a right, mirror images) on one A1 mini plate,
   plus one fit-test piece.
 
@@ -21,7 +25,7 @@ that rack screws normally use. No screws, glue, magnets or clips.
 ## Before printing the stands: print the fit test
 
 `stl/rackticker-shelf-stand-fit-test.stl` is the right-hand stand with its base
-cut off. It has the stand's exact hooks, plinth and post, full height.
+cut off. It has the stand's exact hooks, plinth, toe and post, full height.
 
 1. Print it with the settings below. It takes well under an hour.
 2. Hold one of your end pieces upright, as it sits in the bezel on the
@@ -66,9 +70,9 @@ support.
 - Seam: rear or aligned
 
 **Estimates, not slicer output:** the Bambu Studio command line crashed on this
-setup, so these numbers come from the solid volume (33.4 cm³ per stand, 11.4 cm³
+setup, so these numbers come from the solid volume (33.4 cm³ per stand, 13.2 cm³
 for the fit test), not from a slice. Expect roughly 25–35 g and 2–2.5 h per
-stand (about 4–5 h for the plate), and about 8–10 g and 35–50 min for the fit
+stand (about 4–5 h for the plate), and about 10–12 g and 40–60 min for the fit
 test. Slice it yourself to get real numbers.
 
 ## Fit the stands
@@ -76,7 +80,7 @@ test. Slice it yourself to get real numbers.
 1. Build the display exactly as in [BEZEL_V10.md](../BEZEL_V10.md): end pieces,
    centre piece, Pi cradle, panels, the 8 M3 screws. The stand doesn't replace
    any of that.
-2. Stand both stands on the shelf, about the display's width apart. Plinths go to
+2. Stand both stands on the shelf, about the display's width apart. Toes go to
    the front and struts to the back.
 3. Lift the display a few mm above the plinths, line the four rack slots up with
    the four hooks, slide it straight back until both ears touch the posts, then
@@ -106,21 +110,23 @@ Checked digitally on the exported files (`validate_shelf_stand.py`,
   plate. No surface overhangs past 45°, and no layer has a floating island.
   Behind the ear, no wall is thinner than 2.4 mm.
 
-**Tipping (estimate).** All of the display's weight sits right at the screen,
-and nothing is allowed in front of it. That makes forward the weak direction:
+**Tipping (estimate).** All of the display's weight sits right at the screen.
+The 22 mm toes in front and the 62 mm base behind are sized so forward and
+backward are about equally stable:
 
 | | Result |
 |---|---|
-| Forward tip angle | about 15–30° (panels 150–250 g each; Robotshop lists 186 g); 12.7° if they were 350 g |
-| Push from behind, at the top edge, that tips it forward | about 1 N in the worst case, a few N typically |
-| Backward | 45° or more; it takes a firm shove |
+| Tilt before it tips forward | about 35–46° (panels 150–250 g each; Robotshop lists 186 g); 34° if they were 350 g |
+| Tilt before it tips backward | 35° or more |
 | Sideways | 77° |
+| Horizontal push at the top edge that tips it | about 3 N in the worst case |
 
-It won't fall over by itself. A deliberate poke on the back of the top edge will
-tip it forward, the same as any picture frame stood upright with no front feet.
-Pulling a cable behind it tips it **back** against the base, which is the stable
-direction. If the shelf is somewhere a pet or child could knock it, put a pea of
-museum putty under the rear of each base. That needs no change to the design.
+For comparison, the version without toes tipped forward at 15° and about 1 N.
+It has to lean about a third of the way to horizontal before it goes over, so a
+knock or a cable tug just rocks it and it settles back. The whole unit is light
+(roughly 0.55–0.9 kg), though, so a deliberate shove at the top will still push
+it over. If it lives somewhere a pet or child could reach, put a pea of museum
+putty under each toe and heel. That needs no change to the design.
 
 **Strength (hand calculations, PLA):** a 20 N pull on the top edge while the
 base is held gives safety factors of 4.1 for the upper hook neck, 12.5 for the

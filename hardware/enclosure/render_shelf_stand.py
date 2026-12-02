@@ -104,15 +104,17 @@ def side_section(a):
                 arrowprops=dict(arrowstyle="->", lw=0.8))
     ax.annotate("lower hook head", xy=(-2.7, 21), xytext=(25, 36), fontsize=9,
                 arrowprops=dict(arrowstyle="->", lw=0.8))
-    ax.annotate("plinth carries the weight\n(front set back 1 mm)", xy=(3, 5), xytext=(25, 22),
+    ax.annotate("low toe: 22 mm in front,\n9 mm tall at the face, 3 mm at the tip", xy=(-12, 4), xytext=(-28, -7),
+                fontsize=9, arrowprops=dict(arrowstyle="->", lw=0.8))
+    ax.annotate("plinth carries the weight", xy=(3, 7), xytext=(25, 22),
                 fontsize=9, arrowprops=dict(arrowstyle="->", lw=0.8))
     ax.annotate("post behind the ear", xy=(9, 60), xytext=(40, 70), fontsize=9,
                 arrowprops=dict(arrowstyle="->", lw=0.8))
     ax.annotate("diagonal strut", xy=(52, 40), xytext=(85, 75), fontsize=9,
                 arrowprops=dict(arrowstyle="->", lw=0.8))
     ax.set_aspect("equal")
-    ax.set_xlim(-12, 150)
-    ax.set_ylim(-8, 112)
+    ax.set_xlim(-30, 150)
+    ax.set_ylim(-12, 112)
     ax.set_xlabel("depth behind the screen face (mm)")
     ax.set_ylabel("height above the shelf (mm)")
     ax.set_title("Section through the rack slots (X = 8.75 mm)")
@@ -235,7 +237,7 @@ def main():
     side_section(a)
     c = (241.3, 40, 40)
     view(a, "front.png", pos=(241.3, 70, -1400), focal=(241.3, 40, 0),
-         title="From the front: the only stand parts in view are four hook heads in the rack slots and two set-back plinths",
+         title="From the front: four hook heads in the rack slots and a low toe under each end",
          parallel=140)
     view(a, "front-low-angle.png", pos=(-180, 160, -900), focal=c,
          title="Front three-quarter view")

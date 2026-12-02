@@ -4,7 +4,8 @@
 Nothing changes on the bezel. Each stand hangs on the rack ear of a face-end
 piece using the two rack-screw slots that are already there:
 
-  * a plinth under the ear carries the weight (set back 1 mm from the front)
+  * a plinth under the ear carries the weight; a low toe runs 22 mm forward
+    under it so the display is hard to tip forward
   * a post behind the ear stops it tipping back
   * two printed hooks pass through the rack slots; their small heads sit in
     front of the ear, exactly where rack screws would, and stop it tipping
@@ -59,15 +60,16 @@ LOW_OVERLAP = 3.0           # lower hook head overlaps the ear above its slot
 LIFT = LOW_OVERLAP + 0.4    # 3.40, how far the display lifts to fit / remove
 
 FOOT_H = 10.0               # bezel bottom sits this far above the shelf
-FOOT_Z0 = 1.0               # plinth front, set back behind the bezel face
+FOOT_Z0 = 1.0               # plinth top front edge, set back behind the bezel face
+TOE = 22.0                  # low wedge toe reaching this far in front of the face: tipping margin
 POST_Z0 = PAD_T + REAR_GAP  # 5.25
 POST_T = 8.0
 POST_Z1 = POST_Z0 + POST_T  # 13.25
 POST_TOP = TOP_EDGE         # hidden behind the ear
 BASE_T = 6.0
-BASE_L = 78.0               # base runs from Z 1 to Z 78 behind the face
+BASE_L = 62.0               # base reaches 62 mm behind the face (back and front tip margins balanced)
 STRUT_W = 6.0
-RELIEF = (18.0, 60.0, 0.8)  # underside relief Z0, Z1, depth: stands on 2 pads
+RELIEF = (-12.0, 46.0, 0.8)  # underside relief Z0, Z1, depth: stands on toe + heel pads
 
 Y_SHELF = -FOOT_H
 
@@ -116,19 +118,21 @@ def profile(base_l=BASE_L, strut=True):
     triangular window whose rounded corners act as gussets."""
     from shapely.geometry import Polygon
     y0, c = Y_SHELF, 0.6
+    # front: plinth top chamfer, then the toe's top slopes down to a 3 mm nose
+    front = [(FOOT_Z0 + c, 0.0), (FOOT_Z0, -c), (-0.5, -1.0), (-TOE + 1.5, y0 + 4.5),
+             (-TOE, y0 + 3.0)]
     if not strut:
         # same post top as the full stand: where its hypotenuse meets the post
         hz0, hy1 = POST_Z1 - 3.0, Y_SHELF + 4.0
         y_at_post = POST_TOP + 3.0 * (hy1 - POST_TOP) / (BASE_L - hz0)
-        outer = Polygon([(FOOT_Z0, y0), (base_l, y0), (base_l, y0 + BASE_T),
+        outer = Polygon([(-TOE, y0), (base_l, y0), (base_l, y0 + BASE_T),
                          (POST_Z1, y0 + BASE_T + 6), (POST_Z1, y_at_post),
-                         (POST_Z1 - 3, POST_TOP), (POST_Z0, POST_TOP), (POST_Z0, 0.0),
-                         (FOOT_Z0 + c, 0.0), (FOOT_Z0, -c)])
+                         (POST_Z1 - 3, POST_TOP), (POST_Z0, POST_TOP), (POST_Z0, 0.0)] + front)
         return outer
     top = (POST_Z1 - 3.0, POST_TOP)            # hypotenuse starts at the post-top chamfer
     foot = (base_l, y0 + 4.0)                  # and ends 4 mm above the shelf
-    outer = Polygon([(FOOT_Z0, y0), (base_l, y0), foot, top,
-                     (POST_Z0, POST_TOP), (POST_Z0, 0.0), (FOOT_Z0 + c, 0.0), (FOOT_Z0, -c)])
+    outer = Polygon([(-TOE, y0), (base_l, y0), foot, top,
+                     (POST_Z0, POST_TOP), (POST_Z0, 0.0)] + front)
     # window: inside the post (Z > POST_Z1), above the base (Y > y0 + BASE_T),
     # and STRUT_W inside the hypotenuse; corners rounded to R
     import math
@@ -233,7 +237,7 @@ def export(shapes):
         print(f"{name:24s} print bbox {m.extents.round(2)} mm  solid {m.volume / 1000:.1f} cm3")
     # both stands on one A1 mini plate, nested along the bed's Y
     r, l = meshes["shelf-stand-right"].copy(), meshes["shelf-stand-left"].copy()
-    gap = 8.0
+    gap = 6.0
     ey = r.extents[1]
     # lay each part's long side (its height, print Y) along the bed X
     for m in (r, l):

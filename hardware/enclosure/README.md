@@ -29,6 +29,6 @@ built on; `v10/VALIDATION_V10.md` is the latest validation report.
 ## Optional shelf stand
 
 No rack? [shelf-stand/](shelf-stand/README.md) has two hook-on side stands that hold the display
-upright on a shelf. They hang from the existing rack-ear slots, so nothing on the bezel changes:
+upright on a shelf, with a low toe under each end. They hang from the existing rack-ear slots, so nothing on the bezel changes:
 no screws, no glue. Both stands print on one A1 mini plate, and there is a short fit-test piece to
 print first.

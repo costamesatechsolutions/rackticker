@@ -7,19 +7,21 @@ crawl for ~300 ms. When the app enables the helper process, work runs in a
 separate interpreter instead and only the compact result comes back.
 
 ``await offload(function, *args)`` needs a module-level function whose module is
-importable (installed plugins are). Anything that cannot run in the helper -- a
-plugin loaded from a file path, or the helper being disabled as in tests -- runs
-in a thread, so callers never need to care which path was taken.
+importable. Installed plugins loaded from a file path are imported by that path
+inside the helper. Anything else that cannot run there falls back to a thread.
 """
 from __future__ import annotations
 
 import asyncio
 import concurrent.futures
 import importlib
+import importlib.util
 import logging
 import multiprocessing
 import pickle
 import threading
+import sys
+from pathlib import Path
 
 log = logging.getLogger("offload")
 _enabled = False
@@ -47,6 +49,7 @@ _spare: concurrent.futures.ProcessPoolExecutor | None = None
 _spare_ready: concurrent.futures.Future | None = None
 _tasks = 0
 _modules: set[str] = set()
+_plugin_files: set[tuple[str, str]] = set()
 
 
 def _new_pool():
@@ -54,12 +57,41 @@ def _new_pool():
     return concurrent.futures.ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"))
 
 
-def _warm(modules):
+def _load_plugin(module_name, filename):
+    module = sys.modules.get(module_name)
+    if module is None or str(getattr(module, '__file__', '')) != filename:
+        folder = str(Path(filename).parent)
+        if folder not in sys.path:
+            sys.path.insert(0, folder)
+        spec = importlib.util.spec_from_file_location(module_name, filename)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop(module_name, None)
+            raise
+    return module
+
+
+def _call_plugin(module_name, filename, qualname, args):
+    function = _load_plugin(module_name, filename)
+    for part in qualname.split('.'):
+        function = getattr(function, part)
+    return function(*args)
+
+
+def _warm(modules, plugin_files=()):
     """Run in a new helper before it takes over: import what the work will need."""
     for name in modules:
         try:
             importlib.import_module(name)
         except Exception:   # the work itself will say what is wrong
+            pass
+    for module_name, filename in plugin_files:
+        try:
+            _load_plugin(module_name, filename)
+        except Exception:
             pass
     return True
 
@@ -80,7 +112,7 @@ def _executor():
             _spare = _spare_ready = None
         elif _spare is None and _tasks >= TASKS_PER_HELPER:
             _spare = _new_pool()
-            _spare_ready = _spare.submit(_warm, tuple(sorted(_modules)))
+            _spare_ready = _spare.submit(_warm, tuple(sorted(_modules)), tuple(sorted(_plugin_files)))
         _tasks += 1
         return _pool
 
@@ -91,7 +123,20 @@ async def offload(function, *args):
     if _enabled and name not in _local_only:
         pool = _executor()
         try:
-            result = await asyncio.get_running_loop().run_in_executor(pool, function, *args)
+            module_name = getattr(function, '__module__', '')
+            module = sys.modules.get(module_name)
+            filename = getattr(module, '__file__', None)
+            qualname = getattr(function, '__qualname__', '')
+            if module_name.startswith('rackticker_installed_') and filename and '<locals>' not in qualname:
+                # Spawned interpreters cannot import our synthetic plugin names.
+                # Send the trusted installed entry path, not the function object.
+                filename = str(Path(filename).resolve())
+                with _lock:
+                    _plugin_files.add((module_name, filename))
+                result = await asyncio.get_running_loop().run_in_executor(
+                    pool, _call_plugin, module_name, filename, qualname, args)
+            else:
+                result = await asyncio.get_running_loop().run_in_executor(pool, function, *args)
             with _lock:
                 _modules.add(getattr(function, "__module__", "") or "builtins")
             return result

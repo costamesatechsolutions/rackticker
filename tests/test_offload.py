@@ -1,5 +1,10 @@
 import asyncio
+import importlib.util
+import os
 import operator
+from pathlib import Path
+import sys
+import tempfile
 import time
 import unittest
 
@@ -33,6 +38,30 @@ class HelperRecyclingTests(unittest.TestCase):
         pools, slowest = asyncio.run(go())
         self.assertGreater(len(pools), 1)       # it was replaced
         self.assertLess(slowest, 1.0)           # and nothing waited for a new one to start
+
+    def test_file_loaded_plugin_parses_in_another_process_even_after_recycling(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'plugin.py'
+            path.write_text('import json, os\ndef parse(raw):\n    return os.getpid(), json.loads(raw)\n')
+            name = 'rackticker_installed_offload_test'
+            spec = importlib.util.spec_from_file_location(name, path)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[name] = module
+            spec.loader.exec_module(module)
+            try:
+                async def go():
+                    workers = set()
+                    for _ in range(14):
+                        pid, data = await asyncio.wait_for(offload.offload(module.parse, '{"ok": true}'), 20)
+                        self.assertNotEqual(pid, os.getpid(), 'plugin work fell back to a thread')
+                        self.assertEqual(data, {'ok': True})
+                        workers.add(pid)
+                        await asyncio.sleep(.1)
+                    self.assertGreater(len(workers), 1)
+                asyncio.run(go())
+            finally:
+                sys.modules.pop(name, None)
+                offload._plugin_files.discard((name, str(path.resolve())))
 
 
 if __name__ == "__main__":

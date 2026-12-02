@@ -200,6 +200,17 @@ class InstallerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SandboxTests(unittest.IsolatedAsyncioTestCase):
+    async def test_installed_provider_offload_is_isolated_from_the_sandbox(self):
+        fixture = FIXTURE.parent / 'offload_probe'
+        await Installer(Path(self.directory.name) / 'plugins').from_folder(fixture)
+        self.manager.rescan()
+        await plugins_api.enable(self.runtime, self.store, self.manager, 'offload_probe')
+        host = self.runtime.sandboxes['offload_probe']
+        self.assertTrue(await self.until(lambda: host.state == 'running' and host.available))
+        self.runtime.preview('offload_probe')
+        self.assertTrue(await self.until(lambda: host.frame is not None
+                                        and host.frame.getpixel((0, 0)) == (0, 255, 0)))
+
     async def asyncSetUp(self):
         self.directory = tempfile.TemporaryDirectory()
         root = Path(self.directory.name)
@@ -377,6 +388,22 @@ class WatchdogTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await self.process.inspect(self.process.process))
         self.assertEqual(self.killed, [])
         self.assertIsNone(self.host.pending_at, "the lost request was not asked for again")
+
+    async def test_memory_is_sampled_off_loop_and_status_uses_the_cached_value(self):
+        import threading
+        from app.core.sandbox import SandboxHost
+        loop_thread = threading.get_ident()
+        def sample(pid):
+            self.assertNotEqual(threading.get_ident(), loop_thread)
+            return 42.0
+        self.host.pending_at = None
+        with unittest.mock.patch.object(self.sandbox, 'resident_mb', side_effect=sample) as read:
+            self.assertFalse(await self.process.inspect(self.process.process))
+            host = SandboxHost(type('Manifest', (), {'id': 'test'})(), tempfile.gettempdir(), None,
+                               process=self.process)
+            for _ in range(35):
+                self.assertEqual(host.status()['memory_mb'], 42.0)
+            read.assert_called_once()
 
     async def test_a_silent_process_with_a_request_open_is_stopped(self):
         self.process.heard = time.monotonic() - 60

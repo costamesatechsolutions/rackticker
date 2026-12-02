@@ -35,7 +35,7 @@ import threading
 import time
 import traceback
 
-from app.core import memory
+from app.core import memory, offload
 
 POLL_SECONDS, FETCH_TIMEOUT = 5, 6
 MAX_FRAMES_PER_BATCH = 8
@@ -287,6 +287,7 @@ async def serve(folders):
     finally:
         for name in list(hosts):
             await close_plugin(name)
+        offload.shutdown()
     return 0
 
 
@@ -319,6 +320,7 @@ def main():
             os.nice(5)  # The main display process always wins the CPU.
         except OSError:
             pass
+    offload.enable()
     return asyncio.run(serve(folders))
 
 

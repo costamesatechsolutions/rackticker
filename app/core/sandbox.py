@@ -44,6 +44,8 @@ def plugin_env(data_dir):
     # real size; two is plenty for a plugin process.
     env.update({"HOME": str(data_dir), "PYTHONPATH": str(APP_ROOT), "PYTHONUNBUFFERED": "1",
                 "PYTHONDONTWRITEBYTECODE": "1", "MALLOC_ARENA_MAX": "2"})
+    if sys.platform == 'win32':
+        env['PYTHONPATH'] = str(APP_ROOT / 'tests' / 'bootstrap_trace') + os.pathsep + env['PYTHONPATH']
     return env
 
 

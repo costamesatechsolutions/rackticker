@@ -210,7 +210,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
             # Cold Windows CI interpreters can outlast one six-second provider
             # attempt; allow the normal retry rather than testing boot speed.
             ready = await self.until(lambda: host.state == 'running' and host.available, 15)
-            traces = [(str(p), p.read_text()) for p in Path(self.directory.name).rglob('worker-stack.txt')]
+            traces = [(str(p), p.read_text()) for p in Path(self.directory.name).rglob('bootstrap-*.txt')]
             self.assertTrue(ready, (host.state, host.error, messages.call_args_list[-80:], traces))
         self.runtime.preview('offload_probe')
         self.assertTrue(await self.until(lambda: host.frame is not None

@@ -75,10 +75,16 @@ def _load_plugin(module_name, filename):
 
 
 def _call_plugin(module_name, filename, qualname, args):
+    from app.core import memory
     function = _load_plugin(module_name, filename)
     for part in qualname.split('.'):
         function = getattr(function, part)
-    return function(*args)
+    try:
+        return function(*args)
+    finally:
+        # Parsed JSON/XML can be far larger than the compact returned rows.
+        # Do not keep that freed heap resident until this helper is recycled.
+        memory.trim()
 
 
 def _warm(modules, plugin_files=()):

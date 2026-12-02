@@ -204,9 +204,11 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         fixture = FIXTURE.parent / 'offload_probe'
         await Installer(Path(self.directory.name) / 'plugins').from_folder(fixture)
         self.manager.rescan()
-        await plugins_api.enable(self.runtime, self.store, self.manager, 'offload_probe')
-        host = self.runtime.sandboxes['offload_probe']
-        self.assertTrue(await self.until(lambda: host.state == 'running' and host.available))
+        with unittest.mock.patch('app.core.sandbox.log.info') as messages:
+            await plugins_api.enable(self.runtime, self.store, self.manager, 'offload_probe')
+            host = self.runtime.sandboxes['offload_probe']
+            self.assertTrue(await self.until(lambda: host.state == 'running' and host.available),
+                            (host.state, host.error, messages.call_args_list[-8:]))
         self.runtime.preview('offload_probe')
         self.assertTrue(await self.until(lambda: host.frame is not None
                                         and host.frame.getpixel((0, 0)) == (0, 255, 0)))

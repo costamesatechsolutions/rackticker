@@ -10,6 +10,7 @@ All notable changes will be recorded here. RackTicker uses Semantic Versioning.
   plugins loaded from entry files in a shared sandbox. Large JSON feeds can no
   longer hold that sandbox's interpreter lock and make unrelated screens appear
   hung. Recycled parsing helpers warm the installed entry files before taking over.
+  Helpers also return freed parsing heap to the system after each installed-plugin job.
 - Sample plugin-process memory outside the display loop and reuse the result
   across screens sharing a process, rather than rereading `/proc` for every
   plugin in each status update.

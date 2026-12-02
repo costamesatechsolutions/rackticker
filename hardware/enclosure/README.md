@@ -25,3 +25,10 @@ python3 -m venv cadenv && ./cadenv/bin/pip install -r hardware/enclosure/require
 
 `MEASUREMENTS.md` records the measured panel and rack dimensions the design is
 built on; `v10/VALIDATION_V10.md` is the latest validation report.
+
+## Optional shelf stand
+
+No rack? [shelf-stand/](shelf-stand/README.md) has two hook-on side stands that hold the display
+upright on a shelf. They hang from the existing rack-ear slots, so nothing on the bezel changes:
+no screws, no glue. Both stands print on one A1 mini plate, and there is a short fit-test piece to
+print first.

@@ -39,8 +39,10 @@ control requests answered: p95 40 ms, maximum 104 ms. No screens failed or sandb
 restarted during the exercise. Normal playlist playback subsequently visited
 Markets, F1, Departures, Quakes and ambient screens without another long stall over
 more than 20 minutes of observation. One 1.8-second stall occurred during the first
-minute after boot, and a later flight render took 308 ms. This is an improvement,
-not evidence that every hitch or a multi-day failure is eliminated.
+minute after boot, and a later flight render took 308 ms. After a subsequent
+application reinstall/restart, a 4.8-second startup stall was recorded while the
+video decoder and initial feeds loaded. This is an improvement during normal
+playback, not evidence that every startup hitch or a multi-day failure is eliminated.
 
 All 272 core tests passed locally, including entry-file parsing in another PID,
 helper recycling, shared and separate sandbox integration, and cached memory reads.

@@ -124,6 +124,7 @@ class PluginProcess:
         self.log_budget = (0.0, 0)
         self.culprit = None
         self.heard = time.monotonic()      # the last time the process said anything at all
+        self.memory_mb = None             # refreshed by the watchdog, never by rendering/status
 
     async def ensure(self):
         if self.process is not None and self.process.returncode is None:
@@ -142,6 +143,7 @@ class PluginProcess:
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             cwd=str(self.data_dir), env=plugin_env(self.data_dir), **GROUP)
         self.process = process
+        self.memory_mb = None
         self.heard = time.monotonic()
         self.tasks = [asyncio.create_task(self._read(process)), asyncio.create_task(self._errors(process)),
                       asyncio.create_task(self._watch(process))]
@@ -268,7 +270,10 @@ class PluginProcess:
             if time.monotonic() - self.heard >= HANG_SECONDS and host.pending_at is not None:
                 self.kill(host, "stopped responding")
                 return True
-        rss = resident_mb(process.pid)
+        rss = await asyncio.to_thread(resident_mb, process.pid)
+        if process is not self.process:
+            return False
+        self.memory_mb = rss
         budget = MEMORY_MB + 40 * max(0, len(self.hosts) - 1)
         if rss and rss > budget and self.hosts:
             # Blame the plugin that loaded last: it is the likeliest newcomer to leak.
@@ -478,7 +483,7 @@ class SandboxHost:
         process = self.process.process
         return {"state": self.state, "error": self.error, "sandboxed": True, "shared": self.shared,
                 "render_ms": round(timings[len(timings) // 2], 1) if timings else None,
-                "memory_mb": resident_mb(process.pid) if process else None}
+                "memory_mb": self.process.memory_mb if process else None}
 
 
 def resident_mb(pid):

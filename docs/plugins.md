@@ -234,10 +234,11 @@ def parse(raw):                       # runs in a helper process
 rows = await offload(parse, await response.read())
 ```
 
-The function and its arguments must be picklable (module-level functions in an
-installed plugin are). When the helper cannot run it, for example for a plugin
-loaded from a file path in tests, `offload` runs it in a thread instead, so your
-code is the same either way.
+Use a module-level function and picklable arguments and results. Installed plugin
+entry files are loaded by path in the helper, including plugins sharing a sandbox
+on a small Pi. Heavy parsing therefore does not share the screen renderer's
+interpreter lock. When helpers are disabled (for example in development tooling),
+or a function cannot be transferred, `offload` falls back to a thread.
 
 ### Outputs
 

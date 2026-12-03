@@ -78,3 +78,16 @@ needed to address reliability. For variety without additional network dependenci
 use the existing Arcade, Retro Savers, Aquarium, Chess and Blocks screens. A curated
 rotation of preferred live feeds plus a few offline screens is more useful than
 adding more background fetchers before feed health and refresh scheduling improve.
+
+## Follow-up — 2026-12-02
+
+The Pi was reset by its hardware watchdog three times in one afternoon (`vcgencmd
+get_rsts` = 0x20, a watchdog reset; no under-voltage flag; no kernel, SD-card or OOM
+messages). Each reset followed growing multi-second display stalls with little CPU
+time, and heavy swapping right after boot. That points to memory exhaustion, not
+a crash in RackTicker. The largest avoidable load found was the Video player. Its
+playlist entry was switched off, but its provider still ran yt-dlp every minute
+while a YouTube resolve kept failing. 1.10.4 stops sandboxed providers whose screen
+is out of the playlist. Video player 1.2.5 backs off failing sources up to 30 minutes.
+The cause is not proven. The new `rackticker-pulse` log lines record memory
+pressure up to the moment of any further reset.

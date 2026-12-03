@@ -84,12 +84,15 @@ if [[ ! -f /var/lib/rackticker/config.json ]]; then
 fi
 # Keep the system log small (a Pi running for years should not wear out its SD card),
 # but on the card: Raspberry Pi OS keeps it in memory, so after a hang and a reboot
-# there was nothing left to say why.
+# there was nothing left to say why. journald only writes ordinary lines to the card
+# every five minutes; when the Pi locks up and the watchdog resets it, those minutes
+# are exactly the ones that would say why, so write them every 15 seconds.
 journal='[Journal]
 Storage=persistent
 SystemMaxUse=48M
 RuntimeMaxUse=16M
-MaxRetentionSec=2week'
+MaxRetentionSec=2week
+SyncIntervalSec=15s'
 if [[ "$(cat /etc/systemd/journald.conf.d/rackticker.conf 2>/dev/null)" != "$journal" ]]; then
   install -d /etc/systemd/journald.conf.d /var/log/journal
   printf '%s\n' "$journal" > /etc/systemd/journald.conf.d/rackticker.conf
@@ -127,6 +130,12 @@ sysctl -q -w kernel.panic=10 2>/dev/null || true
 # twelve minutes of stop timeouts before that watchdog was even armed.
 install -D -m 0644 "$root/staging/deploy/rackticker-reboot.conf" \
   /etc/systemd/system/reboot.target.d/rackticker.conf
+# A headless 512 MB Pi gives 256 MB to graphics it never uses. Shrink that to 64 MB,
+# only on boards that qualify and only if the owner has not chosen a size; it takes
+# effect at the next restart, which this says (and the web page shows) when needed.
+if [[ -f "$root/staging/deploy/rackticker-boot-tune.py" ]]; then
+  python3 -I "$root/staging/deploy/rackticker-boot-tune.py" || true
+fi
 # Panel tuning belongs to the owner: installed once, never overwritten.
 if [[ ! -f /etc/rackticker/matrix.conf ]]; then
   install -D -m 0644 "$root/staging/deploy/matrix.conf" /etc/rackticker/matrix.conf
@@ -147,6 +156,9 @@ switch_in() {  # $1: release folder to make current; units come from it
   if [[ -f "$1/deploy/rackticker-wifi-guard.py" ]]; then
     install -D -m 0644 "$1/deploy/rackticker-wifi-guard.py" /usr/local/lib/rackticker/wifi-guard.py
   fi
+  if [[ -f "$1/deploy/rackticker-pulse.sh" ]]; then
+    install -D -m 0644 "$1/deploy/rackticker-pulse.sh" /usr/local/lib/rackticker/pulse.sh
+  fi
   for unit in "$1"/deploy/*.service "$1"/deploy/*.path "$1"/deploy/*.timer; do
     [[ -f "$unit" ]] && install -m 0644 "$unit" /etc/systemd/system/
   done
@@ -159,6 +171,9 @@ switch_in() {  # $1: release folder to make current; units come from it
     systemctl enable --now rackticker-wifi-guard.timer
   fi
   systemctl start rackticker-memory 2>/dev/null || true       # compressed swap, if this kernel has it
+  if [[ -f "$1/deploy/rackticker-pulse.service" ]]; then         # memory/swap/heat line every 30 s
+    systemctl enable -q rackticker-pulse && systemctl restart rackticker-pulse || true
+  fi
 }
 
 say "switching to $revision"

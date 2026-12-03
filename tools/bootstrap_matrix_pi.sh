@@ -38,6 +38,16 @@ else
 fi
 echo 'blacklist snd_bcm2835' | sudo tee /etc/modprobe.d/rackticker-no-onboard-audio.conf >/dev/null
 grep -q 'isolcpus=3' "$boot_dir/cmdline.txt" || sudo sed -i 's/$/ isolcpus=3/' "$boot_dir/cmdline.txt"
+# A headless 512 MB Pi reserves 256 MB for graphics it never uses; keep 64 MB instead.
+# The tuner checks the board and leaves any size the owner chose (it applies at the
+# reboot below). From a checkout it uses its own copy; piped from GitHub, main's.
+tuner="$(cd "$(dirname "${BASH_SOURCE[0]:-.}")" 2>/dev/null && pwd)/../deploy/rackticker-boot-tune.py"
+if [[ -f "$tuner" ]]; then
+  sudo python3 -I "$tuner" || true
+else
+  curl -fsSL https://raw.githubusercontent.com/costamesatechsolutions/rackticker/main/deploy/rackticker-boot-tune.py \
+    | sudo python3 -I - || true
+fi
 sudo update-initramfs -u
 
 echo "Matrix Pi base prepared. Reboot before deploying RackTicker."

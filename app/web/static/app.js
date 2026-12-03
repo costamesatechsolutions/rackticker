@@ -953,6 +953,7 @@ async function renderSoftware() {
     pill.className = 'pill'; pill.textContent = '';
     note = info.error || '';
   }
+  if (info.restart_needed && !working) note = note ? `${note} · ${info.restart_needed}` : info.restart_needed;
   $('software-note').textContent = note;
   if (info.timezone) loadTimezones(info.timezone).catch(() => {});
   renderResetChoices(info.resets);

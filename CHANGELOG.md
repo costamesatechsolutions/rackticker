@@ -4,6 +4,26 @@ All notable changes will be recorded here. RackTicker uses Semantic Versioning.
 
 ## Unreleased
 
+## 1.10.4 - 2026-12-02
+
+- Stop installed plugins from fetching while their screen is out of the playlist.
+  A switched-off Video player was still running yt-dlp (about 50 MB and 40 s of
+  CPU) every minute on a 512 MB Pi. A plugin fetches again as soon as it is put
+  back in the playlist or previewed from the control page.
+- Shrink the graphics memory reservation from 256 MB to 64 MB on headless 512 MB
+  Raspberry Pis, from the installer and updater
+  (`deploy/rackticker-boot-tune.py`). It runs only on a Pi with about 512 MB, no
+  monitor connected and no desktop; it skips any Pi whose owner has set a CMA size
+  or created `/etc/rackticker/keep-graphics-memory`. `config.txt` is backed up to
+  `/var/lib/rackticker-support/` first, and running it again changes nothing.
+  The new size applies after the next restart. Until then the installer output
+  and Settings → Software both say a restart is needed.
+- Log a one-line memory, swap, load and temperature reading every 30 seconds
+  (`journalctl -t rackticker-pulse`). When short of memory, the line also names
+  the processes holding the most. Write the system log to the card every 15
+  seconds instead of every five minutes, so the moments before a freeze and
+  watchdog reset are kept.
+
 ## 1.10.3 - 2026-12-01
 
 - Run installed plugins' `offload()` parsing in a separate interpreter, including

@@ -103,12 +103,29 @@ def read_status(request):
     return status
 
 
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+
+
+def restart_needed(request):
+    """A system change the installer made that only takes effect when the Pi restarts
+    (deploy/rackticker-boot-tune.py writes it). Stale once the Pi has restarted."""
+    try:
+        notice = json.loads((request.app[KEYS["path"]].resolve().parent / "reboot-required.json").read_text())
+        boot = BOOT_ID.read_text().strip()
+    except (OSError, ValueError):
+        return None
+    if not isinstance(notice, dict) or notice.get("boot_id") != boot:
+        return None
+    return str(notice.get("reason") or "Restart the Pi to finish the update.")
+
+
 async def software_get(request):
     installed = revision()
     body = {"version": __version__, "revision": installed, "updatable": updatable(request),
             "timezone": current_timezone(), "resets": reset_choices(request),
             "status": read_status(request), "latest": None, "update_available": False,
-            "queued": (update_dir(request) / "request.json").exists()}
+            "queued": (update_dir(request) / "request.json").exists(),
+            "restart_needed": restart_needed(request)}
     try:
         body["latest"] = await latest()
         body["update_available"] = bool(installed) and await is_newer(installed, body["latest"]["commit"])

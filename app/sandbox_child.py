@@ -38,6 +38,8 @@ import traceback
 from app.core import memory, offload
 
 POLL_SECONDS, FETCH_TIMEOUT = 5, 6
+# Out of the playlist, a screen drawn this recently (a preview) still keeps its data fresh.
+SHOWN_SECONDS = 600
 MAX_FRAMES_PER_BATCH = 8
 TRIM_SECONDS = 45
 DEFAULT_DISPLAY = {"fps": 30, "scroll_speed": 30, "scroll_gap": 32, "brightness": 85}
@@ -116,6 +118,8 @@ class Host:
         self.snapshots = {}
         self.hold_scene = None     # the visit the display has asked to hold, if any
         self.settings_changed = None   # set when new settings arrive, to ask a failing provider again now
+        self.in_rotation = True    # the display says whether this screen is in the playlist
+        self.shown_at = None       # when the display last asked for a frame
         context = PluginContext(plugin.name, lambda: self.settings, self.emit)
         self.module = plugin.module()
         self.provider = plugin.provider(context) if plugin.provider else None
@@ -136,8 +140,17 @@ class Host:
         return RenderContext(now, float(message.get("t", 0)), config, self.snapshots, Message("", ""),
                              SystemStatus(), int(message.get("scene", 0)))
 
+    def wanted(self):
+        """Fetch only for a screen that can be shown: in the playlist, or drawn lately."""
+        return self.in_rotation or (self.shown_at is not None
+                                    and time.monotonic() - self.shown_at < SHOWN_SECONDS)
+
     def render(self, message):
         from app.core.renderer import validate_frame
+        idle = not self.wanted()
+        self.shown_at = time.monotonic()
+        if idle and self.settings_changed is not None:
+            self.settings_changed.set()   # previewed while idle: fetch now, not at the next poll
         context = self.context(message)
         if message.get("hold"):
             self.hold_scene = context.scene
@@ -167,6 +180,8 @@ class Host:
                 self.settings_changed.set()
         if isinstance(message.get("display"), dict):
             self.display = {**DEFAULT_DISPLAY, **message["display"]}
+        if "in_rotation" in message:
+            self.in_rotation = bool(message["in_rotation"])
 
     def validate(self, message):
         try:
@@ -183,6 +198,12 @@ class Host:
         failures = 0
         self.settings_changed = asyncio.Event()
         while True:
+            while not self.wanted():
+                self.settings_changed.clear()
+                try:   # woken by new settings (perhaps re-added to the playlist) or a frame request
+                    await asyncio.wait_for(self.settings_changed.wait(), SHOWN_SECONDS / 10)
+                except asyncio.TimeoutError:
+                    pass
             previous = self.snapshots.get(name)
             try:
                 result = await asyncio.wait_for(self.provider.fetch(), FETCH_TIMEOUT)

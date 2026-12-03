@@ -373,7 +373,13 @@ class SandboxHost:
     def configure(self):
         config = self.runtime.config
         settings = self.runtime.plugin_settings(self.name) if self.name in config["plugins"] else {}
-        self.send({"op": "configure", "settings": settings, "display": config["display"]})
+        # A plugin whose screen is not in the playlist need not fetch anything: on a
+        # 512 MB Pi a switched-off Video player still ran yt-dlp every minute, all day.
+        # It fetches again as soon as its screen is asked for (a preview) or re-added.
+        in_rotation = any(isinstance(entry, dict) and entry.get("module") == self.name
+                          and entry.get("enabled", True) for entry in config.get("playlist") or ())
+        self.send({"op": "configure", "settings": settings, "display": config["display"],
+                   "in_rotation": in_rotation})
 
     def request(self, context):
         """Ask for the frames the display will need next; never waits for them.

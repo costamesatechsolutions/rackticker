@@ -549,3 +549,79 @@ class SandboxHoldTests(unittest.TestCase):
         self.assertFalse(host.ask_hold(4))
         host.state = "restarting"
         self.assertFalse(host.ask_hold(4))
+
+
+class SandboxIdleProviderTests(unittest.IsolatedAsyncioTestCase):
+    """An installed plugin whose screen is not in the playlist fetches nothing, until
+    its screen is asked for (a preview) or it is put back in the playlist."""
+
+    def make(self):
+        from PIL import Image
+        from app.core.models import Snapshot
+        from app.sandbox_child import Host
+        from rackticker import Module, Plugin, Provider
+        fetched = []
+
+        class Clip(Module):
+            name = "clip"
+
+            def render(self, context):
+                return Image.new("RGB", (128, 32))
+
+        class Feed(Provider):
+            def __init__(self, context):
+                pass
+
+            async def fetch(self):
+                fetched.append(time.monotonic())
+                return Snapshot({"ok": True}, source="clip")
+
+        sent = []
+        channel = unittest.mock.Mock(send=lambda header, payload=b"": sent.append(header))
+        return Host(Plugin("clip", "Clip", module=Clip, provider=Feed), channel), fetched
+
+    async def test_out_of_the_playlist_it_waits_and_a_preview_wakes_it(self):
+        host, fetched = self.make()
+        host.configure({"op": "configure", "in_rotation": False})
+        task = asyncio.ensure_future(host.poll())
+        try:
+            await asyncio.sleep(.1)
+            self.assertEqual(fetched, [])
+            host.render({"op": "render", "t": 0.0, "scene": 1})     # previewed from the page
+            await asyncio.sleep(.1)
+            self.assertEqual(len(fetched), 1)
+        finally:
+            task.cancel()
+
+    async def test_put_back_in_the_playlist_it_fetches_straight_away(self):
+        host, fetched = self.make()
+        host.configure({"op": "configure", "in_rotation": False})
+        task = asyncio.ensure_future(host.poll())
+        try:
+            await asyncio.sleep(.1)
+            host.configure({"op": "configure", "in_rotation": True, "settings": {}})
+            await asyncio.sleep(.1)
+            self.assertEqual(len(fetched), 1)
+        finally:
+            task.cancel()
+
+    async def test_an_older_display_that_never_says_still_gets_data(self):
+        host, fetched = self.make()
+        task = asyncio.ensure_future(host.poll())
+        try:
+            await asyncio.sleep(.1)
+            self.assertEqual(len(fetched), 1)
+        finally:
+            task.cancel()
+
+    def test_the_display_tells_each_plugin_whether_it_is_in_the_playlist(self):
+        from app.core.sandbox import SandboxHost
+        for playlist, expected in [([{"module": "clip", "enabled": False}], False),
+                                   ([{"module": "clip", "enabled": True}], True),
+                                   ([{"module": "news", "enabled": True}], False)]:
+            host = SandboxHost.__new__(SandboxHost)
+            host.name, sent = "clip", []
+            host.send = sent.append
+            host.runtime = unittest.mock.Mock(config={"plugins": {}, "display": {}, "playlist": playlist})
+            host.configure()
+            self.assertIs(sent[-1]["in_rotation"], expected, playlist)

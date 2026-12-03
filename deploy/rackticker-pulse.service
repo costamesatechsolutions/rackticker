@@ -1,0 +1,15 @@
+[Unit]
+Description=RackTicker pulse: log the Pi's memory, swap and temperature every 30 s
+After=rackticker-memory.service
+
+[Service]
+ExecStart=/bin/bash /usr/local/lib/rackticker/pulse.sh 30
+SyslogIdentifier=rackticker-pulse
+Restart=always
+RestartSec=30
+Nice=10
+# Keep it running even when memory is short: it is how a freeze gets explained.
+OOMScoreAdjust=-500
+
+[Install]
+WantedBy=multi-user.target

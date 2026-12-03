@@ -66,3 +66,23 @@ class HelperRecyclingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HelperMemoryLogTest(unittest.TestCase):
+    def test_a_job_that_balloons_the_helper_is_named_even_when_it_fails(self):
+        import io
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest import mock
+        from app.core import offload
+        with tempfile.TemporaryDirectory() as folder:
+            entry = Path(folder, 'markets', 'plugin.py')
+            entry.parent.mkdir()
+            entry.write_text('def parse(raw):\n    raise ValueError(raw)\n')
+            sizes = iter([50.0, 180.0, 60.0])
+            err = io.StringIO()
+            with mock.patch.object(offload, '_resident_mb', lambda: next(sizes)), redirect_stderr(err):
+                with self.assertRaises(ValueError):
+                    offload._call_plugin('rackticker_installed_markets_test', str(entry), 'parse', ('x',))
+            self.assertIn('markets.parse (failed', err.getvalue())
+            self.assertIn('50 -> 180 MB', err.getvalue())

@@ -20,6 +20,7 @@ import logging
 import multiprocessing
 import pickle
 import threading
+import time
 import sys
 from pathlib import Path
 
@@ -52,9 +53,37 @@ _modules: set[str] = set()
 _plugin_files: set[tuple[str, str]] = set()
 
 
+# Inside a helper: when it holds this much, say what it is running (at most every
+# few minutes). A job that balloons the helper may never return to be measured.
+WATCH_MB, WATCH_EVERY, WATCH_QUIET = 120, 0.5, 120
+
+
+def _watch_memory():
+    """Helper initializer: a thread that names the code running when memory is high."""
+    import traceback
+    main = threading.main_thread().ident
+
+    def watch():
+        quiet_until = 0.0
+        while True:
+            time.sleep(WATCH_EVERY)
+            size = _resident_mb()
+            if size is None:
+                return
+            if size >= WATCH_MB and time.monotonic() >= quiet_until:
+                frame = sys._current_frames().get(main)
+                where = " <- ".join(f"{Path(f.filename).parent.name}/{Path(f.filename).name}:{f.lineno} {f.name}"
+                                    for f in reversed(traceback.extract_stack(frame)[-6:])) if frame else "?"
+                print(f"[offload] parsing helper at {size:.0f} MB, running: {where}", file=sys.stderr, flush=True)
+                quiet_until = time.monotonic() + WATCH_QUIET
+
+    threading.Thread(target=watch, name="memory-watch", daemon=True).start()
+
+
 def _new_pool():
     # "spawn" starts a clean interpreter: no inherited threads, sockets or GPIO.
-    return concurrent.futures.ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"))
+    return concurrent.futures.ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"),
+                                                  initializer=_watch_memory)
 
 
 def _load_plugin(module_name, filename):
@@ -74,17 +103,43 @@ def _load_plugin(module_name, filename):
     return module
 
 
+# A job that grows the helper by this much is named in the log: on a 512 MB Pi one
+# plugin's parse took the helper to 185 MB every minute and the Pi ran out of memory.
+GROWTH_LOGGED_MB = 24
+# A job whose arguments alone are huge is already large when it starts: name it too.
+LARGE_LOGGED_MB = 100
+SLOW_LOGGED_SECONDS = 4
+
+
+def _resident_mb():
+    try:
+        with open("/proc/self/statm") as handle:
+            return int(handle.read().split()[1]) * 4096 / 1048576
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def _call_plugin(module_name, filename, qualname, args):
     from app.core import memory
     function = _load_plugin(module_name, filename)
     for part in qualname.split('.'):
         function = getattr(function, part)
+    before, started, outcome = _resident_mb(), time.monotonic(), "failed"
     try:
-        return function(*args)
+        result = function(*args)
+        outcome = "done"
+        return result
     finally:
+        peak = _resident_mb()   # freed heap still counts until trimmed: this is the job's peak
         # Parsed JSON/XML can be far larger than the compact returned rows.
         # Do not keep that freed heap resident until this helper is recycled.
         memory.trim()
+        if before is not None and peak is not None and (peak - before >= GROWTH_LOGGED_MB
+                                                         or peak >= LARGE_LOGGED_MB):
+            plugin = Path(filename).parent.name
+            print(f"[offload] {plugin}.{qualname} ({outcome}, {time.monotonic() - started:.1f} s) grew the "
+                  f"parsing helper {before:.0f} -> {peak:.0f} MB ({_resident_mb() or 0:.0f} MB after trimming)",
+                  file=sys.stderr, flush=True)
 
 
 def _warm(modules, plugin_files=()):
@@ -128,6 +183,7 @@ async def offload(function, *args):
     name = f"{getattr(function, '__module__', '')}.{getattr(function, '__qualname__', '')}"
     if _enabled and name not in _local_only:
         pool = _executor()
+        asked = time.monotonic()
         try:
             module_name = getattr(function, '__module__', '')
             module = sys.modules.get(module_name)
@@ -145,6 +201,10 @@ async def offload(function, *args):
                 result = await asyncio.get_running_loop().run_in_executor(pool, function, *args)
             with _lock:
                 _modules.add(getattr(function, "__module__", "") or "builtins")
+            took = time.monotonic() - asked
+            if took >= SLOW_LOGGED_SECONDS:
+                # Includes waiting behind other jobs: a slow one delays every plugin's parse.
+                print(f"[offload] {name} took {took:.1f} s in the parsing helper", file=sys.stderr, flush=True)
             return result
         except (ImportError, AttributeError, pickle.PicklingError) as exc:
             # The helper cannot import or receive this function; use a thread

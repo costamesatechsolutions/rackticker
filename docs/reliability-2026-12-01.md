@@ -91,3 +91,13 @@ while a YouTube resolve kept failing. 1.10.4 stops sandboxed providers whose scr
 is out of the playlist. Video player 1.2.5 backs off failing sources up to 30 minutes.
 The cause is not proven. The new `rackticker-pulse` log lines record memory
 pressure up to the moment of any further reset.
+
+Later the same evening `rackticker-pulse` caught the lead-up to two more resets.
+Every 60–90 s, free memory fell to about 40 MB while the sandbox's parsing helper
+grew to 150–217 MB for about 10 s. In one reset, the Wi-Fi SDIO driver timed out
+(`mmc1: Timeout waiting for hardware interrupt`) during such a crunch, and the
+Wi-Fi guard rebooted the Pi. The new helper log named the job: Markets parsing
+Polymarket's events feed, which had grown to 24 MB (6,183 markets in 30 events).
+Markets 1.1.0 asks for the 200 busiest markets instead (0.8 MB; 3 MB to parse, down
+from 145 MB) and refuses feeds over 6 MB. Afterwards the helper peaked at 60 MB over
+four minutes and swapping almost stopped. Longer observation is still needed.

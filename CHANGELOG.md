@@ -4,6 +4,16 @@ All notable changes will be recorded here. RackTicker uses Semantic Versioning.
 
 ## Unreleased
 
+## 1.10.5 - 2026-12-02
+
+- Name the plugin behind a memory-hungry or slow parse in the log. A parsing job
+  that grows the helper by 24 MB, or runs while it holds 100 MB, is logged with its
+  plugin, function, time and sizes. Any job taking 4 s or more is logged too. If the
+  helper reaches 120 MB, it logs the code it is running. This is how the Markets
+  plugin's 24 MB Polymarket feed was found taking a 512 MB Pi's helper past 160 MB
+  every refresh. That memory crunch preceded the day's watchdog resets, including
+  the one where the Wi-Fi driver stalled. Markets 1.1.0 fixes the feed.
+
 ## 1.10.4 - 2026-12-02
 
 - Stop installed plugins from fetching while their screen is out of the playlist.

@@ -400,7 +400,8 @@ function pluginFields(plugin) {
     let control;
     if (hint.type === 'location' && key === 'latitude') {
       control = field(label, placePicker(() => [values.latitude, values.longitude, ''],
-        (lat, lon) => { values.latitude = lat; values.longitude = lon; }, {allowHome: true}), help[key]);
+        (lat, lon) => { values.latitude = lat; values.longitude = lon; }, {allowHome: true}));
+      // The picker has its own "Use home location": hints written for typing in 0 would only confuse.
     } else if (choices[key]) {
       const options = choices[key].map((option) => [option, humanize(option)]);
       control = field(label, options.length <= 4 ? segmented(options, get, set) :
@@ -809,12 +810,12 @@ function pluginSheet({id}) {
     sub: [sourceTag(item) || 'Built in', item.version && `v${item.version}`, item.screen ? 'Screen' : 'Data source'].filter(Boolean).join(' · '),
     body: [
       item.kind !== 'package' ? preview(`/api/plugins/${encodeURIComponent(id)}/preview`, item.label || item.name) : null,
-      item.description ? h('p', {class: 'about', text: item.description}) : null,
+      about(id) ? h('p', {class: 'about', text: about(id)}) : null,
       h('div', {class: 'line-field'}, h('span', {class: 'label', text: 'On'}), pluginSwitch(item)),
       status.error ? h('div', {class: 'error-text', text: status.error}) : null,
       updates[id] ? h('div', {class: 'banner'}, h('div', {class: 'grow'}, h('b', {text: 'An update is ready'})),
         h('button', {type: 'button', class: 'btn primary small', text: 'Update', onclick: () => pluginAction(id, 'update')})) : null,
-      settings ? [h('h3', {text: 'Settings'}), settings] : item.enabled ? null : h('p', {class: 'hint', text: 'Switch it on to set it up.'}),
+      settings ? [[settings].flat()[0]?.tagName === 'H3' ? null : h('h3', {text: 'Settings'}), settings] : item.enabled ? null : h('p', {class: 'hint', text: 'Switch it on to set it up.'}),
       meta.length ? h('div', {class: 'meta'}, meta.map((text) => h('span', {text}))) : null,
     ],
     extra: [

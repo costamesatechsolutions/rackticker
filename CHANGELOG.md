@@ -4,6 +4,16 @@ All notable changes will be recorded here. RackTicker uses Semantic Versioning.
 
 ## Unreleased
 
+## 1.10.6 - 2026-12-03
+
+- Fix the plugin sheet on the control page: on screens with a lot of settings
+  (Freeway traffic, Sportsbook board) the preview squashed to nothing and the
+  description and "Show on my sign" switch slid on top of it, so the switch could
+  not be tapped. The sheet now keeps every row its full height and scrolls.
+- Show the "Settings" heading once on screens that also show a data plugin's
+  settings, trim "Name:" off descriptions in the Plugins sheet, and drop the old
+  "leave at 0" hint under the place picker (it has its own "Use home location").
+
 ## 1.10.5 - 2026-12-02
 
 - Name the plugin behind a memory-hungry or slow parse in the log. A parsing job

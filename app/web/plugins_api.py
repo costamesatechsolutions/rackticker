@@ -239,7 +239,12 @@ async def enable(runtime, store, manager, name):
     raw = copy.deepcopy(runtime.config)
     raw["enabled_plugins"] = list(dict.fromkeys(enabled_list(runtime, manager) + [name]))
     plugin = runtime.registry.plugins[name]
-    # Switching a screen on is asking to see it: add it to the playlist once.
+    # Switching a screen on is asking to see it: back on the sign if it was taken
+    # off, or added to the playlist once.
+    if plugin.module:
+        for entry in raw["playlist"]:
+            if entry["module"] == name:
+                entry["enabled"] = True
     if (plugin.module and not any(entry["module"] == name for entry in raw["playlist"])
             and len(raw["playlist"]) < MAX_PLAYLIST):
         ids = {entry["id"] for entry in raw["playlist"]}

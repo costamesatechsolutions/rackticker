@@ -289,6 +289,41 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("counter", runtime.config["plugins"])
 
 
+    async def test_a_plugin_with_no_feed_joins_the_rotation(self):
+        # Games and animations fetch nothing; they used to wait forever to be "available"
+        # and so were never shown (Derby night, Algorithms, Casino on the rack Pi).
+        folder = Path(self.directory.name) / "nofeed"
+        shutil.copytree(FIXTURE, folder, ignore=shutil.ignore_patterns("__pycache__"))
+        manifest = json.loads((folder / "plugin.json").read_text())
+        manifest["id"] = "nofeed"
+        (folder / "plugin.json").write_text(json.dumps(manifest))
+        (folder / "plugin.py").write_text(
+            "from rackticker import Module, Plugin, centered, new_frame\n\n"
+            "class Screen(Module):\n"
+            "    name = 'nofeed'\n\n"
+            "    def render(self, context):\n"
+            "        frame = new_frame()\n"
+            "        centered(frame, 'HI', 12)\n"
+            "        return frame\n\n"
+            "plugin = Plugin('nofeed', 'No feed', module=Screen)\n")
+        await Installer(Path(self.directory.name) / "plugins").from_folder(folder)
+        self.manager.rescan()
+        await plugins_api.enable(self.runtime, self.store, self.manager, "nofeed")
+        host = self.runtime.sandboxes["nofeed"]
+        self.assertTrue(await self.until(lambda: host.state == "running" and host.available))
+        entry = next(e for e in self.runtime.scheduler.entries if e.module == "nofeed")
+        self.assertIn(entry.id, self.runtime.eligible(fresh=True))
+        # Taken off the sign and switched off, then switched on from Plugins: back on the sign.
+        await plugins_api.disable(self.runtime, self.store, "nofeed")
+        raw = json.loads(json.dumps(self.runtime.config))
+        for item in raw["playlist"]:
+            if item["module"] == "nofeed":
+                item["enabled"] = False
+        self.runtime.apply_config(self.store.save(raw))
+        await plugins_api.enable(self.runtime, self.store, self.manager, "nofeed")
+        self.assertTrue(all(item["enabled"] for item in self.runtime.config["playlist"] if item["module"] == "nofeed"))
+
+
 class SharedSandboxTests(SandboxTests):
     """The same life cycle with installed plugins sharing one process (small boards)."""
 

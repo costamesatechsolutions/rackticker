@@ -771,17 +771,32 @@ function pluginProblem(item) {
 const sourceTag = (item) => item.kind !== 'installed' ? null : item.source?.kind === 'upload' ? 'Uploaded' : 'Community';
 const byName = (a, b) => a.localeCompare(b, undefined, {sensitivity: 'base'});
 
+// One meaning everywhere: a screen's switch here is the same "on my sign" switch as on
+// the Display tab. Off takes it out of the rotation (its feed pauses); it stays loaded
+// so it can come straight back. A data source's switch loads or unloads it.
+const pluginOn = (item) => item.enabled && (!item.screen || isOn(item.id));
+
 function pluginSwitch(item) {
-  const input = h('input', {type: 'checkbox', checked: item.enabled, 'aria-label': `${item.label || item.name} on`,
-    onchange: () => pluginAction(item.id, input.checked ? 'enable' : 'disable').catch((error) => { input.checked = !input.checked; throw error; })});
+  const input = h('input', {type: 'checkbox', checked: pluginOn(item), 'aria-label': `${item.label || item.name} on`,
+    onchange: guard(async () => {
+      try {
+        if (!item.screen || !item.enabled) await pluginAction(item.id, input.checked ? 'enable' : 'disable');
+        else {
+          if (dirty) throw new Error('Save or discard your changes first');
+          setScreen(item.id, input.checked);
+          if (!await save()) throw new Error('Could not save');
+          toast(input.checked ? `${item.label || item.name} is on` : `${item.label || item.name} is off`);
+        }
+      } catch (error) { config = clone(saved); input.checked = !input.checked; renderAll(); throw error; }
+    })});
   return h('span', {class: 'switch'}, input);
 }
 
 function renderPlugins() {
   // One A-Z list of everything on this device; where each came from is a tag, not a section.
   const items = [...(pluginList.plugins || [])].sort((a, b) => byName(a.label || a.name || a.id, b.label || b.name || b.id));
-  $('installed-count').textContent = `${items.filter((item) => item.enabled).length} on`;
-  $('installed').replaceChildren(...items.map((item) => h('div', {class: `item${item.enabled ? '' : ' off'}`},
+  $('installed-count').textContent = `${items.filter(pluginOn).length} on`;
+  $('installed').replaceChildren(...items.map((item) => h('div', {class: `item${pluginOn(item) ? '' : ' off'}`},
     h('button', {type: 'button', class: 'open', onclick: () => openSheet({type: 'plugin', id: item.id})},
       h('span', {class: 'text'},
         h('span', {class: 'name'}, item.label || item.name, sourceTag(item) ? h('span', {class: 'tag', text: sourceTag(item)}) : null),
@@ -811,7 +826,7 @@ function pluginSheet({id}) {
     body: [
       item.kind !== 'package' ? preview(`/api/plugins/${encodeURIComponent(id)}/preview`, item.label || item.name) : null,
       about(id) ? h('p', {class: 'about', text: about(id)}) : null,
-      h('div', {class: 'line-field'}, h('span', {class: 'label', text: 'On'}), pluginSwitch(item)),
+      h('div', {class: 'line-field'}, h('span', {class: 'label', text: item.screen ? 'Show on my sign' : 'On'}), pluginSwitch(item)),
       status.error ? h('div', {class: 'error-text', text: status.error}) : null,
       updates[id] ? h('div', {class: 'banner'}, h('div', {class: 'grow'}, h('b', {text: 'An update is ready'})),
         h('button', {type: 'button', class: 'btn primary small', text: 'Update', onclick: () => pluginAction(id, 'update')})) : null,

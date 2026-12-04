@@ -191,6 +191,26 @@ class Host:
             error = str(exc)
         self.send({"op": "validated", "id": message.get("id"), "error": error})
 
+    async def report(self):
+        """For a plugin with no provider: say whether it can be shown now and again
+        every few seconds, so the display puts it in the rotation (and takes it out)."""
+        self.settings_changed = asyncio.Event()
+        last = None
+        while True:
+            try:
+                available = bool(self.module.available(self.context({})))
+            except Exception:
+                available = False
+            if available != last:
+                self.send({"op": "status", "available": available, "error": None})
+                last = available
+            self.settings_changed.clear()
+            try:
+                await asyncio.wait_for(self.settings_changed.wait(), POLL_SECONDS)
+                last = None
+            except asyncio.TimeoutError:
+                pass
+
     async def poll(self):
         from app.core.models import Snapshot, utcnow
         from app.providers.base import retry_seconds
@@ -260,8 +280,9 @@ async def serve(folders):
             return
         hosts[plugin.name] = host
         host.send(describe(plugin))
-        if host.provider:
-            pollers[plugin.name] = asyncio.create_task(host.poll())
+        # Every plugin reports whether it has something to show, not only those that
+        # fetch: a game or animation with no feed was never put in the rotation.
+        pollers[plugin.name] = asyncio.create_task(host.poll() if host.provider else host.report())
 
     async def close_plugin(name):
         host = hosts.pop(name, None)

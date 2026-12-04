@@ -4,6 +4,18 @@ All notable changes will be recorded here. RackTicker uses Semantic Versioning.
 
 ## Unreleased
 
+## 1.10.7 - 2026-12-03
+
+- Fix installed screens that fetch nothing (games and animations such as Derby
+  night, Algorithms, Casino, Arcade and Pocket baseball) never being shown. They
+  only told the display they had something to show after a fetch, so they sat in
+  the rotation, switched on, and were skipped every time. They now say so as soon
+  as they start.
+- One switch, one meaning: a screen's switch on the Plugins tab is now the same
+  "Show on my sign" switch as on the Display tab, so a screen you took off the sign
+  no longer still reads "on" under Plugins. Switching a screen back on from Plugins
+  puts it back on the sign. Data sources keep their plain on/off switch.
+
 ## 1.10.6 - 2026-12-03
 
 - Fix the plugin sheet on the control page: on screens with a lot of settings

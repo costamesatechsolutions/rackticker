@@ -49,6 +49,34 @@ class LiveOddsTests(unittest.TestCase):
         self.assertEqual(self.line({}), "")
         self.assertEqual(self.line({"home_spread": "PK", "away_spread": "PK"}), "")
 
+    def corner(self, game, t):
+        """The text drawn in the header's top-right corner at animation time t."""
+        drawn = []
+        real = self.book.draw_tiny
+        self.book.draw_tiny = lambda frame, text, x, y, color: drawn.append((x, text))
+        try:
+            self.book.Sportsbook._header(self.book.new_frame(), game, game.extra, t,
+                                         self.book.Sportsbook.live_line(game, game.extra))
+        finally:
+            self.book.draw_tiny = real
+        return max(drawn)[1]
+
+    def test_the_line_takes_turns_with_the_shots_on_goal(self):
+        game = Game(league="NHL", status="live", detail="3RD 4:20",
+                    home=Team(abbreviation="BOS", score=2, color="FFB81C"),
+                    away=Team(abbreviation="DET", score=1, color="CE1126"),
+                    extra={"home_spread": "-1.5", "away_spread": "+1.5", "away_sog": "21", "home_sog": "9"})
+        self.assertEqual(self.corner(game, 1), "SOG 21-9")
+        self.assertEqual(self.corner(game, 5), "BOS -1.5")
+
+    def test_a_line_too_wide_for_the_clock_keeps_the_usual_corner(self):
+        game = Game(league="NHL", status="live", detail="3RD 4:20",
+                    home=Team(abbreviation="BOS", score=2, color="FFB81C"),
+                    away=Team(abbreviation="DET", score=1, color="CE1126"),
+                    extra={"home_spread": "-10.5", "away_spread": "+10.5", "total": "224.5",
+                           "away_sog": "21", "home_sog": "9"})
+        self.assertEqual(self.corner(game, 5), "SOG 21-9")
+
     def test_it_never_outgrows_the_corner_it_sits_in(self):
         long = self.line({"home_spread": "-10.5", "away_spread": "+10.5", "total": "1234.5"})
         self.assertLessEqual(len(long), 20)

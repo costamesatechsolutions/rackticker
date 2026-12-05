@@ -165,16 +165,19 @@ class Sportsbook(Module):
             x += 5
         right = extra.get("broadcast") or extra.get("book") or ""
         detail = game.detail
-        # The line on a live game, in the corner the channel sits in before kick-off.
-        # A score without the number it is being measured against is half the story.
-        if live and odds and math.floor(t / 4) % 2 == 1:
-            right = odds or right
         if live and extra.get("down"):  # football: the down and distance, like the TV bar
             detail, right = f"{game.detail}  {extra['down']}", extra.get("spot", "")
         elif game.status != "pregame" and extra.get("away_sog"):  # hockey: shots on goal
             right = f"SOG {extra['away_sog']}-{extra['home_sog']}"
         elif live and extra.get("batter"):  # baseball: who is at bat
             right = f"AB {extra['batter'].split()[-1].upper()}"
+        # The line on a live game takes the corner every other four seconds, from the
+        # channel, the shots on goal, the batter or the down alike: a score without the
+        # number it is being measured against is half the story. Only when it fits
+        # beside the whole clock, so the clock is never cut short to make room.
+        if (live and odds and math.floor(t / 4) % 2 == 1
+                and x + tiny_width(game.detail.upper()) + 4 + tiny_width(odds) <= 127):
+            detail, right = game.detail, odds
         status = fit_tiny(detail, 128 - x - (tiny_width(right) + 4 if right else 0))
         draw_tiny(frame, status, x, 1, GREEN if live else LAMP if game.status == "pregame" else DULL)
         if right and x + tiny_width(status) + 4 + tiny_width(right) <= 127:

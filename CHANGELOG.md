@@ -4,6 +4,11 @@ All notable changes will be recorded here. RackTicker uses Semantic Versioning.
 
 ## Unreleased
 
+- Sportsbook: the line on a live game shows again on hockey, football and baseball cards.
+  The shots on goal, the down or the batter took the corner every time, so the spread
+  never appeared there. They now take turns every four seconds, and the line waits
+  its turn when it would not fit beside the whole clock.
+
 ## 1.11.1 - 2026-12-05
 
 - Fix text smearing or jumping for a moment on a Raspberry Pi 4: the panel driver

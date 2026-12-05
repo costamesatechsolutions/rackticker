@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 import unittest.mock
 import zipfile
@@ -288,6 +289,11 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         await plugins_api.disable(runtime, self.store, "counter")
         self.assertNotIn("counter", runtime.modules)
         self.assertIsNone(host.process.process)
+        # Updating a plugin that was switched off leaves it off ("update all" used to switch it on).
+        await plugins_api.install(runtime, self.store, self.manager,
+                                  lambda session: asyncio.sleep(0, SimpleNamespace(id="counter", version="9")))
+        self.assertNotIn("counter", runtime.registry.plugins)
+        self.assertNotIn("counter", json.loads(self.path.read_text())["enabled_plugins"])
         await plugins_api.enable(runtime, self.store, self.manager, "counter")
         await plugins_api.disable(runtime, self.store, "counter", forget=True)
         plugins_api.installer(runtime, self.manager).remove("counter")

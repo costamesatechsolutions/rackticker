@@ -17,7 +17,8 @@
   }
 }
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+/* touch-action: a quick second tap on a switch is two taps, not a zoom. Pinch zoom still works. */
+html { -webkit-text-size-adjust: 100%; touch-action: manipulation; }
 body { margin: 0; background: var(--paper); color: var(--ink); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
 button, input, select, textarea { font: inherit; color: inherit; }
 a { color: inherit; }
@@ -167,6 +168,12 @@ input[type=text], input[type=number], input[type=time], input[type=url], input[t
 input[type=number] { width: 96px; }
 input[type=range] { width: 100%; accent-color: var(--accent); }
 select { padding-right: 28px; }
+textarea { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); padding: 9px 11px; }
+/* A phone zooms the whole page into any text box under 16px and leaves it zoomed, so the
+   settings sheet no longer scrolls. Boxes on a touch screen are 16px and nothing zooms. */
+@media (pointer: coarse), (max-width: 720px) {
+  input, select, textarea { font-size: 16px; }
+}
 
 .switch { position: relative; width: 44px; height: 26px; flex-shrink: 0; display: inline-block; }
 .switch input { appearance: none; -webkit-appearance: none; margin: 0; width: 44px; height: 26px; border-radius: 13px;
@@ -225,7 +232,8 @@ details.advanced[open] summary { margin-bottom: 14px; }
   border-top: 1px solid var(--line); }
 .sheet-foot:empty { display: none; }
 @media (max-width: 720px) {
-  .sheet { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 18px 18px 0 0; max-height: 90vh; }
+  .sheet { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 18px 18px 0 0; max-height: 90vh;
+    max-height: 90dvh; }
   .sheet-head::before { content: ""; position: absolute; left: calc(50% - 18px); top: 6px; width: 36px; height: 4px;
     border-radius: 2px; background: var(--line); }
 }

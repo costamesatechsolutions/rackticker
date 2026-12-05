@@ -281,6 +281,7 @@ async def disable(runtime, store, name, forget=False):
 
 
 async def install(runtime, store, manager, fetch):
+    switched_off = set(manager.installed) - set(enabled_list(runtime, manager))
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=180)) as session:
         try:
             manifest = await fetch(session)
@@ -296,6 +297,8 @@ async def install(runtime, store, manager, fetch):
             raise ValueError(f"{name} updated but failed to load: {status['error']}")
         runtime.apply_config(store.save(copy.deepcopy(runtime.config)))
         await runtime.add_plugin(name)
+    elif name in switched_off:
+        pass  # An update to a plugin someone switched off: new code on disk, and it stays off.
     else:
         await enable(runtime, store, manager, name)
     runtime.record("plugins", f"installed {name} {manifest.version}".strip())

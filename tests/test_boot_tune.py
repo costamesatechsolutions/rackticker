@@ -181,9 +181,16 @@ class InstallerWiringTest(unittest.TestCase):
         self.assertIn('deploy/rackticker-boot-tune.py', bootstrap)
         self.assertLess(bootstrap.index('rackticker-boot-tune.py'), bootstrap.index('Reboot before deploying'))
 
-    def test_journal_reaches_the_card_within_seconds_of_a_freeze(self):
+    def test_journal_is_kept_on_the_card_without_wearing_it_out(self):
         installer = (self.ROOT / 'deploy' / 'install-release.sh').read_text()
-        self.assertIn('SyncIntervalSec=15s', installer)
+        self.assertIn('Storage=persistent', installer)
+        self.assertIn('SyncIntervalSec=2min', installer)
+        # Before it reboots a hung Pi, the Wi-Fi guard forces the log onto the card itself.
+        guard = (self.ROOT / 'deploy' / 'rackticker-wifi-guard.py').read_text()
+        self.assertIn('--sync', guard)
+        unit = (self.ROOT / 'deploy' / 'rackticker-wifi-guard.service').read_text()
+        self.assertIn('LogLevelMax=notice', unit)
+        self.assertIn('SyslogLevel=warning', unit)          # its own messages stay above the cut
 
     def test_pulse_logger_is_valid_installed_and_cannot_fail_a_boot(self):
         script = self.ROOT / 'deploy' / 'rackticker-pulse.sh'

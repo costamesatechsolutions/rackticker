@@ -84,15 +84,15 @@ if [[ ! -f /var/lib/rackticker/config.json ]]; then
 fi
 # Keep the system log small (a Pi running for years should not wear out its SD card),
 # but on the card: Raspberry Pi OS keeps it in memory, so after a hang and a reboot
-# there was nothing left to say why. journald only writes ordinary lines to the card
-# every five minutes; when the Pi locks up and the watchdog resets it, those minutes
-# are exactly the ones that would say why, so write them every 15 seconds.
+# there was nothing left to say why. The kernel writes new log lines out within about
+# 30 seconds anyway; journald's own forced save every 15 seconds cost the card about
+# 40% more writes for little, so it saves every 2 minutes (5 is journald's default).
 journal='[Journal]
 Storage=persistent
 SystemMaxUse=48M
 RuntimeMaxUse=16M
 MaxRetentionSec=2week
-SyncIntervalSec=15s'
+SyncIntervalSec=2min'
 if [[ "$(cat /etc/systemd/journald.conf.d/rackticker.conf 2>/dev/null)" != "$journal" ]]; then
   install -d /etc/systemd/journald.conf.d /var/log/journal
   printf '%s\n' "$journal" > /etc/systemd/journald.conf.d/rackticker.conf
@@ -171,7 +171,7 @@ switch_in() {  # $1: release folder to make current; units come from it
     systemctl enable --now rackticker-wifi-guard.timer
   fi
   systemctl start rackticker-memory 2>/dev/null || true       # compressed swap, if this kernel has it
-  if [[ -f "$1/deploy/rackticker-pulse.service" ]]; then         # memory/swap/heat line every 30 s
+  if [[ -f "$1/deploy/rackticker-pulse.service" ]]; then         # memory/swap/heat: every 30 s when tight, else 10 min
     systemctl enable -q rackticker-pulse && systemctl restart rackticker-pulse || true
   fi
 }

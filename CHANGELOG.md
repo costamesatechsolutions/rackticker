@@ -9,6 +9,16 @@ All notable changes will be recorded here. RackTicker uses Semantic Versioning.
 - Plugins: switching a plugin on when it is already on (a double tap, or a second request
   right after installing it) no longer unloads it. It used to stay running with no screen
   and no settings box until it was switched off and on again.
+- Plugins: "Update all" no longer switches a plugin back on that you had switched off.
+  It installs the new version and leaves it off.
+- Control page on a phone: tapping a text box no longer zooms the whole page in (which
+  left the settings sheet stuck and unscrollable), and a quick double tap on a switch
+  no longer zooms. Pinch zoom still works.
+- Easier on the SD card: the system log is saved every 2 minutes instead of every 15
+  seconds, the playlist turning over is no longer logged (run with --debug to see it),
+  the memory pulse writes once every 10 minutes unless memory, swap or heat needs
+  watching, the Wi-Fi guard stops logging "started/finished" every minute, and the
+  Network screen saves its state every 4 minutes instead of every minute.
 
 ## 1.11.2 - 2026-12-05
 

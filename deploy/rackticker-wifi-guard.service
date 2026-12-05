@@ -5,5 +5,10 @@ Description=Recover a persistently blocked Broadcom Wi-Fi driver
 Type=oneshot
 ExecStart=/usr/bin/python3 /usr/local/lib/rackticker/wifi-guard.py
 TimeoutStartSec=45
+# It runs every minute: keep systemd's "Starting/Finished" lines for it off the SD card.
+# Anything the guard itself prints (a blocked driver, a reboot) is logged as a warning,
+# above that cut, so it is always kept.
+SyslogLevel=warning
+LogLevelMax=notice
 StateDirectory=rackticker-wifi-guard
 StateDirectoryMode=0700

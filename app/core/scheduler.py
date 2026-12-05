@@ -59,7 +59,9 @@ class Scheduler:
         self.current = cursor
         self.revision += 1
         if cursor:
-            log.info("%s -> %s", cursor.kind, cursor.module)
+            # The playlist turning over is every few seconds all day: kept out of the system log
+            # (the SD card) unless running with --debug. Previews and interrupts still say so.
+            (log.debug if cursor.kind == "playlist" else log.info)("%s -> %s", cursor.kind, cursor.module)
 
     def next(self, eligible):
         self.suspended.clear()

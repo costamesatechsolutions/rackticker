@@ -1,5 +1,5 @@
 [Unit]
-Description=RackTicker pulse: log the Pi's memory, swap and temperature every 30 s
+Description=RackTicker pulse: log the Pi's memory, swap and temperature (every 30 s when tight)
 After=rackticker-memory.service
 
 [Service]

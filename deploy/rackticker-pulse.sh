@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# One line every 30 seconds on how the Pi itself is doing, for the system log:
+# A line on how the Pi itself is doing, for the system log: every 30 seconds while memory
+# is short or swap is busy, otherwise one every 10 minutes, so a healthy Pi is not writing
+# to its SD card all day for nothing:
 #
 #   pulse: avail 183M, zram 136/207M, card swap 12M, swap in 4/s out 0/s, load 1.30, 55.8C
 #
@@ -19,6 +21,8 @@ value() {   # value FILE KEY: the number after "KEY" in a /proc table
 }
 
 low_mb="${2:-90}"
+quiet_every=20          # samples between lines while all is well (20 x 30 s = 10 minutes)
+since_line=$quiet_every
 
 biggest() {   # the three processes holding the most memory, "name 123M"
   local status key size name rss swap list=()
@@ -54,5 +58,9 @@ while :; do
   line+=" load ${load}, $(( temp / 1000 )).$(( temp % 1000 / 100 ))C"
   # Short of memory: say who has it (resident + swapped), so a freeze names a suspect.
   (( avail < low_mb )) && line+=", biggest: $(biggest)"
-  echo "$line"
+  since_line=$(( since_line + 1 ))
+  if (( avail < low_mb || rate_in > 100 || rate_out > 300 || temp > 75000 || since_line >= quiet_every )); then
+    echo "$line"
+    since_line=0
+  fi
 done

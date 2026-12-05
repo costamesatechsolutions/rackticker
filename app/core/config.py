@@ -211,7 +211,7 @@ def validate_config(raw, registry=None):
 # Every installed screen can be on, with room to repeat some (the clock between others).
 MAX_PLAYLIST = 200
 STARTER = (("clock", 8), ("weather", 10), ("finance", 20), ("sportsbook", 24), ("news", 30), ("tixclock", 15),
-           ("flight", 12), ("clock", 8), ("town", 20))
+           ("flight", 12), ("network", 12), ("clock", 8), ("town", 20))
 # Shipped but off on a fresh install, one switch away on the Plugins page: regional or niche.
 OPTIONAL = set()
 

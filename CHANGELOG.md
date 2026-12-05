@@ -4,6 +4,20 @@ All notable changes will be recorded here. RackTicker uses Semantic Versioning.
 
 ## Unreleased
 
+## 1.11.0 - 2026-12-05
+
+- New screen, Network: your internet and your rack at a glance, measured by the panel
+  itself with no UniFi, router login or root. Latency, jitter and loss with a
+  half-hour graph, how quickly your router and DNS answer, how long the internet has
+  been up and today's drops, and any service with a port (a NAS, Home Assistant,
+  Plex) shown up or down. When the internet drops it takes over with a running clock
+  and says whether your router still answers (your provider is down) or not (your own
+  network is), then how long it was out. Switch it on from the Plugins page.
+- `python -m app.dev check` creates its `--out` folder, keeps asking a provider that
+  is still warming up for up to 20 seconds (a live stream, a big download), and gives
+  the Pi's real slowdown (6–30×) next to render times.
+- The offline copy of the community catalog lists all 34 plugins with their kinds.
+
 ## 1.10.7 - 2026-12-03
 
 - Fix installed screens that fetch nothing (games and animations such as Derby

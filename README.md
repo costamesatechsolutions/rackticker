@@ -10,7 +10,8 @@
 
 Live LED signage for your server rack. RackTicker turns two 64×32 RGB LED panels and a
 Raspberry Pi into a 128×32 ticker that lives in a 19-inch rack: stock tape, odds boards,
-news, flights overhead, weather and a pixel town, with more in the community catalog.
+news, flights overhead, weather, your network's health and a pixel town, with more in the
+community catalog.
 Every screen is a plugin, the bundled data sources are free and need no key, and nothing
 needs a cloud account. Run it on your computer first: the browser emulator shows the exact
 pixels the panels will.
@@ -28,6 +29,7 @@ or run `python -m app.dev new my_plugin`. See [Make a screen](#make-a-screen).
 | News desk | Network channels with whole headlines two lines at a time, a TV lower third or a Times Square zipper |
 | Flights | The planes overhead: airline mark, flight number and route, then destination, aircraft, altitude and time to go; a list when several are about, a fly-by when one is directly overhead. Local ADS-B receiver or a free network feed |
 | Weather | Animated sky, hourly chart and four-day forecast |
+| Network | Your internet's latency, jitter and loss with a half-hour graph, router and DNS times, how long you have been online, your own services (NAS, Home Assistant, Plex) up or down, and a take-over that says whether it is your router or your provider when the internet drops. No UniFi, no router login |
 | Pixel Town | A small town on real time in three districts: a beach with the real tide and swell, a high street with a taco truck and your weather, and a station with real departures. The panel is a camera that drifts between them. The beach and station use the Surf and Departures plugins when installed |
 | Clocks | Desk clock (with a 4:20 surprise) and TIX Clock |
 

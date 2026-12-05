@@ -1,0 +1,9 @@
+{
+  "id": "network",
+  "name": "Network",
+  "entry": "rackticker_network.py",
+  "description": "Your internet and your rack at a glance, no UniFi or router login: latency, jitter and loss with a 30-minute graph, router and DNS times, how long you have been online and today's drops, your own services (NAS, Home Assistant, Plex) up or down, and a take-over that says whether it is your router or your provider when the internet drops.",
+  "author": "RackTicker",
+  "version": "1.0.0",
+  "category": "rack"
+}

@@ -1,0 +1,2 @@
+# Devices update from GitHub source archives: keep the promo video and its tools out of them.
+marketing/ export-ignore

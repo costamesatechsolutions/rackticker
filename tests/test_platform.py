@@ -259,6 +259,13 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("counter", self.manager.installed)
         self.assertNotIn("counter", runtime.modules)  # installed, but not switched on yet
         await plugins_api.enable(runtime, self.store, self.manager, "counter")
+        # Switched on twice (a double tap): still loaded, settings and all, in one process.
+        host = runtime.sandboxes["counter"]
+        await plugins_api.enable(runtime, self.store, self.manager, "counter")
+        self.assertIn("counter", runtime.registry.plugins)
+        self.assertIs(runtime.sandboxes["counter"], host)
+        self.assertEqual(self.manager.register(runtime.registry, "counter")["state"], "loaded")
+        self.assertIn("counter", runtime.registry.plugins)
         self.assertEqual(json.loads(self.path.read_text())["enabled_plugins"], ["counter"])
         self.assertTrue(any(entry["module"] == "counter" for entry in runtime.config["playlist"]))
         host = runtime.sandboxes["counter"]

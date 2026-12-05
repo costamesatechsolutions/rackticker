@@ -233,9 +233,14 @@ def enabled_list(runtime, manager):
 
 
 async def enable(runtime, store, manager, name):
-    status = manager.register(runtime.registry, name)
-    if status["state"] != "loaded":
-        raise ValueError(f"{name} could not be loaded: {status['error']}")
+    # Switching on a plugin that is already on (a double tap, two requests close together)
+    # only puts its screen back on the sign; loading it a second time would fail and, on the
+    # way out, unload the copy that is running.
+    already = name in runtime.registry.plugins
+    if not already:
+        status = manager.register(runtime.registry, name)
+        if status["state"] != "loaded":
+            raise ValueError(f"{name} could not be loaded: {status['error']}")
     raw = copy.deepcopy(runtime.config)
     raw["enabled_plugins"] = list(dict.fromkeys(enabled_list(runtime, manager) + [name]))
     plugin = runtime.registry.plugins[name]
@@ -253,7 +258,8 @@ async def enable(runtime, store, manager, name):
             entry_id += "-2"
         raw["playlist"].append({"id": entry_id, "module": name, "duration": 12, "enabled": True, "mode": "normal"})
     runtime.apply_config(store.save(raw))
-    await runtime.add_plugin(name)
+    if not already:
+        await runtime.add_plugin(name)
 
 
 async def disable(runtime, store, name, forget=False):

@@ -4,6 +4,12 @@ All notable changes will be recorded here. RackTicker uses Semantic Versioning.
 
 ## Unreleased
 
+## 1.11.3 - 2026-12-05
+
+- Plugins: switching a plugin on when it is already on (a double tap, or a second request
+  right after installing it) no longer unloads it. It used to stay running with no screen
+  and no settings box until it was switched off and on again.
+
 ## 1.11.2 - 2026-12-05
 
 - Sportsbook: the line on a live game shows again on hockey, football and baseball cards.

@@ -72,6 +72,8 @@ class PluginManager:
 
     def register(self, registry, name):
         """Load one plugin into the registry; failures are recorded, not raised."""
+        if name in registry.plugins:          # loaded already: never unload it by failing to load it twice
+            return registry.status.setdefault(name, {"state": "loaded", "error": None})
         registry.status[name] = {"state": "loaded", "error": None}
         try:
             if name in self.bundled:

@@ -4,6 +4,14 @@ All notable changes will be recorded here. RackTicker uses Semantic Versioning.
 
 ## Unreleased
 
+## 1.11.1 - 2026-12-05
+
+- Fix text smearing or jumping for a moment on a Raspberry Pi 4: the panel driver
+  used the Pi 3's GPIO timing everywhere, which is too fast for a Pi 4's pins. It now
+  picks the timing from the board (4 on a Pi 4, 400 or CM4, 2 on a Pi 3), and a
+  `--led-slowdown-gpio` in `/etc/rackticker/matrix.conf` still wins. Devices rebuild
+  the driver on this update by themselves.
+
 ## 1.11.0 - 2026-12-05
 
 - New screen, Network: your internet and your rack at a glance, measured by the panel

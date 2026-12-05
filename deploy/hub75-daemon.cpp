@@ -25,6 +25,21 @@ void stop(int) {
   running = 0;
   if (socket_fd >= 0) close(socket_fd);
 }
+// How long to hold each GPIO write. A Pi 4 (and 400, CM4) drives the pins far faster
+// than a Pi 3, and at the Pi 3's setting the panel cannot keep up: rows smear or jump for
+// a moment ("the text went drunk"). The rpi-rgb-led-matrix README suggests 3–4 there.
+int default_gpio_slowdown() {
+  std::FILE *file = std::fopen("/proc/device-tree/model", "r");
+  if (!file) return 2;
+  char model[128] = {0};
+  std::fread(model, 1, sizeof(model) - 1, file);
+  std::fclose(file);
+  if (std::strstr(model, "Raspberry Pi 4") || std::strstr(model, "Raspberry Pi 400") ||
+      std::strstr(model, "Compute Module 4")) {
+    return 4;
+  }
+  return 2;
+}
 }  // namespace
 
 int main(int argc, char *argv[]) {
@@ -41,7 +56,7 @@ int main(int argc, char *argv[]) {
   options.brightness = 5;
 
   rgb_matrix::RuntimeOptions runtime;
-  runtime.gpio_slowdown = 2;
+  runtime.gpio_slowdown = default_gpio_slowdown();   // --led-slowdown-gpio in matrix.conf still wins
   runtime.drop_privileges = 1;
   runtime.drop_priv_user = "rackticker";
   runtime.drop_priv_group = "rackticker";

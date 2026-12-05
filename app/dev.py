@@ -28,6 +28,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "examples" / "starter"
+WARM_UP = 20      # seconds check keeps asking a provider that has nothing yet
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
 
 
@@ -118,6 +119,25 @@ def check(args):
                 problems.append("fetch() must return a Snapshot")
                 break
             snapshots[plugin.provider_for or plugin.name] = snapshot
+        else:
+            # A provider that works in the background (a stream, a big download) answers
+            # "nothing yet" at first; the panel asks again every few seconds, so do the same.
+            key = plugin.provider_for or plugin.name
+            waited = 0
+            while key in snapshots and snapshots[key].data is None and waited < WARM_UP:
+                await asyncio.sleep(1)
+                waited += 1
+                try:
+                    snapshot = await asyncio.wait_for(provider.fetch(), 6)
+                except Exception as exc:
+                    problems.append(f"fetch after {waited} s failed: {type(exc).__name__}: {exc}")
+                    break
+                if isinstance(snapshot, Snapshot):
+                    snapshots[key] = snapshot
+            if waited and snapshots.get(key) is not None and snapshots[key].data is not None:
+                notes.append(f"data arrived after {waited} s of background work")
+            elif waited >= WARM_UP:
+                notes.append(f"still no data after {WARM_UP} s")
         await provider.close()
 
     asyncio.run(fetch())
@@ -151,7 +171,7 @@ def check(args):
     if frames:
         ordered = sorted(times)
         notes.append(f"render: median {ordered[len(ordered) // 2] * 1000:.1f} ms, worst {ordered[-1] * 1000:.1f} ms "
-                     f"(the Pi 3 is ~6× slower than a laptop)")
+                     f"(a Pi 3 runs Python 6-30× slower than a laptop)")
         if slow:
             problems.append(f"{slow} frames took over 25 ms here; on a Pi they will stutter")
         if not any(frame.getbbox() for frame in frames):
@@ -159,6 +179,7 @@ def check(args):
         if holds == len(frames):
             notes.append("hold() stayed True the whole run: the playlist waits (up to its limit) for your story")
         out = Path(args.out or folder)
+        out.mkdir(parents=True, exist_ok=True)
         sheet(frames, out / "preview.png")
         gif(frames, out / "preview.gif")
         notes.append(f"wrote {out / 'preview.png'} (contact sheet) and {out / 'preview.gif'} (animation)")

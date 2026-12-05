@@ -4,6 +4,8 @@ All notable changes will be recorded here. RackTicker uses Semantic Versioning.
 
 ## Unreleased
 
+## 1.11.2 - 2026-12-05
+
 - Sportsbook: the line on a live game shows again on hockey, football and baseball cards.
   The shots on goal, the down or the batter took the corner every time, so the spread
   never appeared there. They now take turns every four seconds, and the line waits

@@ -48,6 +48,135 @@ class KeeperDecisions(unittest.TestCase):
         self.assertTrue(KEEPER.usable("192.168.4.170"))
 
 
+class StuckAfterSetup(unittest.TestCase):
+    """2026-12-15: after a router restart the Pi joined its Wi-Fi every retry but never
+    got an address, and sat on the setup network for nine hours until it was rebooted."""
+
+    def setUp(self):
+        import tempfile
+        names = ("nmcli", "online", "restart_wifi_driver", "reboot", "REBOOT_STATE", "time")
+        self.saved = {name: getattr(KEEPER, name) for name in names}
+        KEEPER.REBOOT_STATE = Path(tempfile.mkdtemp()) / "network-reboot"
+        self.events = []
+        self.results = []          # what each nmcli join returns, in order
+        self.is_online = False
+
+        def nmcli(*args, timeout=45):
+            if "--wait" in args:
+                self.events.append(("join", args[args.index("--wait") + 1]))
+                return self.results.pop(0) if self.results else (4, "", "Error: Connection activation failed: IP configuration could not be reserved")
+            return 0, "", ""
+        KEEPER.nmcli = nmcli
+        KEEPER.online = lambda known=None: (self.is_online, "home", "192.168.4.170") if self.is_online else (False, "", "")
+        KEEPER.restart_wifi_driver = lambda: self.events.append("driver")
+        KEEPER.reboot = lambda: self.events.append("reboot")
+
+        class Clock:
+            sleep = staticmethod(lambda seconds: None)
+            monotonic = staticmethod(lambda: 5000.0)
+            time = staticmethod(lambda: 1_800_000_000.0)
+        KEEPER.time = Clock
+
+    def tearDown(self):
+        for name, value in self.saved.items():
+            setattr(KEEPER, name, value)
+
+    def keeper(self):
+        keeper = KEEPER.Keeper()
+        keeper.open_setup = lambda: self.events.append("setup")
+        keeper.close_setup = lambda: None
+        return keeper
+
+    def test_waits_longer_than_networkmanagers_dhcp(self):
+        keeper = self.keeper()
+        keeper.retry_saved(["home"])
+        self.assertGreater(int(self.events[0][1]), 45)
+
+    def test_no_address_restarts_the_driver_then_the_pi(self):
+        keeper = self.keeper()
+        for _ in range(KEEPER.STUCK_REBOOT - 1):
+            keeper.retry_saved(["home"])
+        self.assertEqual(self.events.count("driver"), KEEPER.STUCK_REBOOT - 1)
+        self.assertNotIn("reboot", self.events)
+        self.assertEqual(self.events[-1], "setup")
+        keeper.retry_saved(["home"])
+        self.assertEqual(self.events[-1], "reboot")
+
+    def test_reboot_at_most_every_six_hours(self):
+        KEEPER.REBOOT_STATE.write_text(str(1_800_000_000 - 3600))
+        self.assertFalse(KEEPER.reboot_allowed(1_800_000_000))
+        self.assertTrue(KEEPER.reboot_allowed(1_800_000_000 + KEEPER.REBOOT_COOLDOWN))
+        keeper = self.keeper()
+        keeper.stuck = 10
+        keeper.retry_saved(["home"])
+        self.assertNotIn("reboot", self.events)
+        self.assertEqual(self.events[-1], "setup")
+
+    def test_driver_restart_that_works_goes_back_online(self):
+        keeper = self.keeper()
+        keeper.stuck = 2
+        original = KEEPER.restart_wifi_driver
+
+        def restart():
+            original()
+            self.is_online = True
+        KEEPER.restart_wifi_driver = restart
+        keeper.retry_saved(["home"])
+        self.assertEqual(self.events[-1], ("join", str(KEEPER.JOIN_WAIT)))
+        self.assertEqual(keeper.stuck, 0)
+        self.assertNotIn("setup", self.events)
+
+    def test_wrong_network_never_restarts_anything(self):
+        self.results = [(10, "", "Error: No network with SSID 'home' found")] * 8
+        keeper = self.keeper()
+        for _ in range(5):
+            keeper.retry_saved(["home"])
+        self.assertNotIn("driver", self.events)
+        self.assertNotIn("reboot", self.events)
+
+    def test_right_password_no_address_keeps_the_new_network(self):
+        keeper = self.keeper()
+        deleted = []
+        nmcli = KEEPER.nmcli
+        KEEPER.nmcli = lambda *args, timeout=45: deleted.append(args) if "delete" in args else nmcli(*args, timeout=timeout)
+        keeper.request = ("home", "secret")
+        keeper.connect()
+        self.assertFalse([args for args in deleted if "home" in args])
+        self.assertIn("no address", keeper.message)
+
+    def test_a_phone_on_the_setup_network_holds_the_retry(self):
+        keeper = KEEPER.Keeper()
+        keeper.setup, keeper.last_retry, keeper.last_visit = True, 1000 - 300, 0
+        keeper.clients = 1
+        self.assertEqual(keeper.decide(1000, False, ["home"]), "stay")
+        self.assertEqual(keeper.decide(1000 - 300 + KEEPER.MAX_HOLD, False, ["home"]), "retry")
+        keeper.clients = 0
+        self.assertEqual(keeper.decide(1000, False, ["home"]), "retry")
+
+
+class HotspotClients(unittest.TestCase):
+    def test_counts_stations_from_wpa_supplicant(self):
+        import os, socket, tempfile, threading
+        folder = Path(tempfile.mkdtemp(dir="/tmp"))
+        saved = KEEPER.WPA_CONTROL, KEEPER.STATE
+        KEEPER.WPA_CONTROL, KEEPER.STATE = folder / "wlan0", folder / "run" / "network.json"
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        server.bind(str(KEEPER.WPA_CONTROL))
+        stations = [b"aa:bb:cc:dd:ee:01\nflags=[AUTH]", b"aa:bb:cc:dd:ee:02\nflags=[AUTH]", b"FAIL\n"]
+
+        def serve():
+            for reply in stations:
+                _, sender = server.recvfrom(64)
+                server.sendto(reply, sender)
+        threading.Thread(target=serve, daemon=True).start()
+        try:
+            self.assertEqual(KEEPER.hotspot_clients(), 2)
+            self.assertFalse(list((folder / "run").glob("wpa-*")))   # its own socket is cleaned up
+        finally:
+            server.close()
+            KEEPER.WPA_CONTROL, KEEPER.STATE = saved
+
+
 class KeeperCost(unittest.TestCase):
     """While the network is up, a tick does not ask NetworkManager anything."""
 

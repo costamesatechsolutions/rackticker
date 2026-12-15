@@ -4,6 +4,20 @@ All notable changes will be recorded here. RackTicker uses Semantic Versioning.
 
 ## Unreleased
 
+## 1.11.4 - 2026-12-15
+
+- Wi-Fi: after a router restart RackTicker could sit on its "RackTicker-Setup" network
+  for hours, even though your Wi-Fi was fine: each time it tried your Wi-Fi it joined, but
+  gave up before the router handed it an address. It now waits for the address, and if
+  none comes it restarts the Wi-Fi driver and tries again. If that keeps failing it
+  restarts itself (at most once every six hours), which is what fixed it by hand.
+- Wi-Fi setup: the setup network no longer switches off for its periodic retry while a
+  phone is joined to it, so you are not thrown off mid-setup (it still retries within
+  15 minutes). A network that took the password but gave no address is no longer
+  forgotten.
+- Wi-Fi setup now logs what it does (setup page opened, network asked for, retries and
+  why they failed) to the system journal, so a stuck setup can be diagnosed later.
+
 ## 1.11.3 - 2026-12-05
 
 - Plugins: switching a plugin on when it is already on (a double tap, or a second request

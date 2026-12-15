@@ -9,6 +9,12 @@ Runs as root under systemd (rackticker-network.service), beside the display.
 * Wi-Fi lost for five minutes (router swapped, password changed, moved house):
   the same setup network comes up, and every few minutes it tries the saved
   Wi-Fi again, so when the old network returns it reconnects by itself.
+  It holds off while a phone is joined to the setup network, so nobody is
+  thrown off mid-setup.
+* Joined the Wi-Fi but no address came (seen after a router restart: the Pi 3's
+  Broadcom driver can stop passing traffic once it has run the setup network):
+  it restarts the Wi-Fi driver and tries again, and if that keeps failing it
+  restarts the Pi, at most once every six hours.
 * Wi-Fi working but the internet down: nothing to set up, so it stays put.
 
 It never touches a working connection. "Online" means a default route through
@@ -41,6 +47,12 @@ DROP_GRACE = 300         # seconds offline before setup opens when a network is 
 RETRY_SAVED = 240        # seconds between tries of the saved network while in setup
 QUIET_AFTER_VISIT = 180  # do not drop the setup network while someone is using the page
 TICK = 10
+JOIN_WAIT = 75           # NetworkManager allows DHCP 45 s: wait for the address, not just the join
+MAX_HOLD = 900           # a phone on the setup network delays a retry, but not past this
+STUCK_REBOOT = 3         # retries that joined but got no address, even after a driver restart
+REBOOT_COOLDOWN = 6 * 3600
+REBOOT_STATE = Path("/var/lib/rackticker/network-reboot")
+WPA_CONTROL = Path("/run/wpa_supplicant/wlan0")
 # While the network is up, a tick costs two quick `ip` calls. Asking NetworkManager
 # (each nmcli is ~0.1 s of CPU on a Pi 3A+, three a tick) for the network's name is
 # only done this often, or when the address changes: it was hours of CPU a week.
@@ -87,6 +99,10 @@ def count_quick_boot(boot=None):
     except OSError:
         pass
     return notice
+
+
+def log(message):
+    print(f"network keeper: {message}", flush=True)
 
 
 def nmcli(*args, timeout=45):
@@ -192,6 +208,79 @@ def scan():
     return sorted(((s, v[0], bool(v[1] and v[1] != "--")) for s, v in best.items()), key=lambda row: -row[1])[:20]
 
 
+def hotspot_clients():
+    """How many phones are joined to the setup network (asks wpa_supplicant, which runs it)."""
+    local = STATE.parent / f"wpa-{os.getpid()}"
+    try:
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.unlink(missing_ok=True)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as control:
+            control.bind(str(local))
+            control.settimeout(2)
+            control.connect(str(WPA_CONTROL))
+            count, reply = 0, b""
+            control.send(b"STA-FIRST")
+            reply = control.recv(4096)
+            while re.match(rb"^[0-9a-f]{2}(:[0-9a-f]{2}){5}", reply) and count < 32:
+                count += 1
+                control.send(b"STA-NEXT " + reply[:17])
+                reply = control.recv(4096)
+            return count
+    except OSError:
+        pass
+    finally:
+        try:
+            local.unlink(missing_ok=True)
+        except OSError:
+            pass
+    # No control socket: a phone that talked to us recently still counts.
+    try:
+        out = subprocess.run(["ip", "neigh", "show", "dev", "wlan0"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return 0
+    return sum(1 for line in out.splitlines()
+               if line.startswith("10.42.") and re.search(r"REACHABLE|DELAY|PROBE", line))
+
+
+def restart_wifi_driver():
+    """Unload and reload the Wi-Fi driver: what a reboot fixed, without the reboot."""
+    try:
+        module = Path("/sys/class/net/wlan0/device/driver/module").resolve().name
+    except OSError:
+        module = ""
+    module = module or "brcmfmac"
+    for name in (f"{module}_wcc", module):
+        if Path(f"/sys/module/{name}").exists():
+            subprocess.run(["modprobe", "-r", name], capture_output=True, timeout=30)
+    subprocess.run(["modprobe", module], capture_output=True, timeout=30)
+    for _ in range(30):
+        if Path("/sys/class/net/wlan0").exists():
+            break
+        time.sleep(1)
+    time.sleep(5)   # NetworkManager takes the new device over
+
+
+def reboot_allowed(now_wall=None):
+    now_wall = now_wall or time.time()
+    try:
+        last = float(REBOOT_STATE.read_text().strip() or 0)
+    except (OSError, ValueError):
+        last = 0.0
+    return not (0 <= now_wall - last < REBOOT_COOLDOWN)
+
+
+def reboot():
+    try:
+        REBOOT_STATE.parent.mkdir(parents=True, exist_ok=True)
+        with open(REBOOT_STATE, "w") as stream:
+            stream.write(str(int(time.time())))
+            stream.flush()
+            os.fsync(stream.fileno())
+    except OSError:
+        return   # without a record of it, a reboot could repeat: do not
+    subprocess.run(["systemctl", "reboot", "--no-block"], timeout=15)
+
+
 class Keeper:
     def __init__(self):
         self.started = time.monotonic()
@@ -208,6 +297,8 @@ class Keeper:
         self.settled = False
         self.known = None         # (ssid, address) last read from NetworkManager
         self.known_at = 0.0
+        self.stuck = 0            # retries in a row that joined but got no address
+        self.clients = 0          # phones joined to the setup network
 
     # --- decisions ---------------------------------------------------------------
 
@@ -219,6 +310,8 @@ class Keeper:
             if self.request:
                 return "connect"
             if profiles and now - self.last_retry >= RETRY_SAVED and now - self.last_visit >= QUIET_AFTER_VISIT:
+                if self.clients and now - self.last_retry < MAX_HOLD:
+                    return "stay"   # someone is joined to the setup network: do not pull it away
                 return "retry"
             return "stay"
         if is_online:
@@ -244,6 +337,7 @@ class Keeper:
         self.setup = True
         self.last_retry = time.monotonic()
         self.start_portal()
+        log("setup network on" + (f" ({self.message})" if self.message else ""))
 
     def close_setup(self):
         self.stop_portal()
@@ -252,30 +346,75 @@ class Keeper:
         DNS_CONF.unlink(missing_ok=True)
         self.setup = False
 
+    @staticmethod
+    def join(*args):
+        """"ok", "no-address" (joined the Wi-Fi, no address came) or "failed"."""
+        code, _, error = nmcli("--wait", str(JOIN_WAIT), *args, timeout=JOIN_WAIT + 20)
+        for _ in range(5):
+            if online()[0]:
+                return "ok"
+            time.sleep(1)
+        if code == 0 or "IP configuration" in error:
+            return "no-address"
+        log(f"could not join: {error or code}")
+        return "failed"
+
+    def join_saved(self, profiles):
+        worst = "failed"
+        for name in profiles:
+            result = self.join("con", "up", "id", name)
+            if result == "ok":
+                return "ok"
+            if result == "no-address":
+                worst = result
+        return worst
+
+    def joined(self, what):
+        log(f"back on {what}")
+        self.message, self.stuck = "", 0
+
     def retry_saved(self, profiles):
         """Drop the setup network for a moment and try each saved Wi-Fi."""
         self.last_retry = time.monotonic()
         self.close_setup()
-        for name in profiles:
-            if nmcli("--wait", "30", "con", "up", "id", name, timeout=45)[0] == 0 and online()[0]:
-                self.message = ""
-                return
+        result = self.join_saved(profiles)
+        if result == "no-address":
+            log("joined the saved Wi-Fi but no address came: restarting the Wi-Fi driver")
+            restart_wifi_driver()
+            result = self.join_saved(profiles)
+        if result == "ok":
+            self.joined("the saved Wi-Fi")
+            return
+        self.stuck = self.stuck + 1 if result == "no-address" else 0
+        if self.stuck >= STUCK_REBOOT and reboot_allowed():
+            log(f"joined the saved Wi-Fi {self.stuck} times with no address, even after a driver restart: restarting the Pi")
+            reboot()
+            return
         self.open_setup()
 
     def connect(self):
         with self.lock:
             ssid, password = self.request
             self.request = None
+        log(f"setup page asked to join {ssid!r}")
         self.close_setup()
-        args = ["--wait", "40", "dev", "wifi", "connect", ssid, "ifname", "wlan0"]
+        args = ["dev", "wifi", "connect", ssid, "ifname", "wlan0"]
         if password:
             args += ["password", password]
-        code, _, error = nmcli(*args, timeout=60)
-        if code == 0 and online()[0]:
-            self.message = ""
+        result = self.join(*args)
+        if result == "no-address":
+            log(f"joined {ssid!r} but no address came: restarting the Wi-Fi driver")
+            restart_wifi_driver()
+            result = self.join(*args)
+        if result == "ok":
+            self.joined(repr(ssid))
             return
-        nmcli("con", "delete", "id", ssid)   # a wrong password leaves a profile that can never work
-        self.message = f"Could not join {ssid}: check the password and try again"
+        if result == "no-address":
+            # The password worked: keep it. The next retry tries again (and restarts the Pi if it must).
+            self.message = f"Joined {ssid} but it gave no address. Retrying by itself; restart your router if this stays"
+        else:
+            nmcli("con", "delete", "id", ssid)   # a wrong password leaves a profile that can never work
+            self.message = f"Could not join {ssid}: check the password and try again"
         self.open_setup()
 
     # --- the setup page ------------------------------------------------------------
@@ -285,7 +424,10 @@ class Keeper:
 
         class Page(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                keeper.last_visit = time.monotonic()
+                now = time.monotonic()
+                if now - keeper.last_visit > 120:
+                    log("setup page opened")
+                keeper.last_visit = now
                 self.reply(keeper.page())
 
             def do_POST(self):
@@ -297,6 +439,7 @@ class Keeper:
                     ssid = form["other"][0].strip()
                 password = (form.get("password") or [""])[0]
                 if not ssid or len(ssid) > 32 or len(password) > 63:
+                    log("setup page sent without a network name")
                     self.reply(keeper.page("Pick a network (or type its name) and try again"))
                     return
                 with keeper.lock:
@@ -305,7 +448,7 @@ class Keeper:
                 self.reply(f"""<h1>Joining {html.escape(ssid)}…</h1>
 <p>The setup network closes now. Put your phone back on <b>{html.escape(ssid)}</b>, then open
 <a href="http://{host}.local:8081">http://{host}.local:8081</a>. The panel shows its address too.</p>
-<p>If the password was wrong, <b>{HOTSPOT}</b> comes back in about a minute: join it and try again.</p>""")
+<p>If the password was wrong, <b>{HOTSPOT}</b> comes back in a minute or two: join it and try again.</p>""")
 
             def reply(self, body):
                 page = f"""<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
@@ -394,10 +537,12 @@ margin:6px 0}}button{{background:#e0561c;color:#fff;border:0;border-radius:6px}}
         self.offline_since = None if is_online else (self.offline_since or now)
         # What is saved only matters when there is no network, or setup is open.
         profiles = saved() if self.setup or not is_online or not act else None
+        self.clients = hotspot_clients() if self.setup else 0
         action = self.decide(now, is_online, profiles)
         if not act:
             return action, is_online, ssid, address, profiles
         if action == "open":
+            log("no network for a while: opening the setup network")
             self.open_setup()
         elif action == "close":
             self.close_setup()

@@ -15,11 +15,16 @@ Runs as root under systemd (rackticker-network.service), beside the display.
   Broadcom driver can stop passing traffic once it has run the setup network):
   it restarts the Wi-Fi driver and tries again, and if that keeps failing it
   restarts the Pi, at most once every six hours.
+* Wi-Fi that looks connected but carries nothing (the radio goes deaf: the address
+  and the route stay, no packet gets through): once the router has answered, it is
+  asked again every minute. After three minutes of silence from it and from every
+  other device on the network, it rejoins the Wi-Fi; after five it restarts the
+  Wi-Fi driver; after ten it restarts the Pi, at most once every six hours.
 * Wi-Fi working but the internet down: nothing to set up, so it stays put.
 
 It never touches a working connection. "Online" means a default route through
 something other than its own setup network, or an active Wi-Fi connection with a
-real address; only when neither holds for the whole grace period does it act.
+real address; setup opens only when neither holds for the whole grace period.
 `--check` prints what it sees and what it would do, and changes nothing.
 """
 from __future__ import annotations
@@ -52,7 +57,12 @@ MAX_HOLD = 900           # a phone on the setup network delays a retry, but not 
 STUCK_REBOOT = 3         # retries that joined but got no address, even after a driver restart
 REBOOT_COOLDOWN = 6 * 3600
 REBOOT_STATE = Path("/var/lib/rackticker/network-reboot")
+INSTALLING = Path("/run/rackticker-install/busy")
 WPA_CONTROL = Path("/run/wpa_supplicant/wlan0")
+ROUTER_CHECK = 60        # seconds between "does the router answer?" while it does
+SILENT_REJOIN = 180      # seconds without any answer before rejoining the Wi-Fi...
+SILENT_DRIVER = 300      # ...before restarting its driver...
+SILENT_REBOOT = 600      # ...and before restarting the Pi
 # While the network is up, a tick costs two quick `ip` calls. Asking NetworkManager
 # (each nmcli is ~0.1 s of CPU on a Pi 3A+, three a tick) for the network's name is
 # only done this often, or when the address changes: it was hours of CPU a week.
@@ -163,6 +173,72 @@ def default_route():
     return out.strip()
 
 
+def wifi_router():
+    """(router, device) when Wi-Fi is the only way out, else None: with a cable or
+    another route in use, a quiet Wi-Fi is not ours to repair."""
+    routes = [line.split() for line in default_route().splitlines()]
+    found = set()
+    for parts in routes:
+        if "via" not in parts or "dev" not in parts:
+            return None
+        found.add((parts[parts.index("via") + 1], parts[parts.index("dev") + 1]))
+    if len(found) != 1:
+        return None
+    router, device = found.pop()
+    return (router, device) if device.startswith("wlan") and usable(router) else None
+
+
+def neighbours(device):
+    """{IPv4 address: state} of the devices this Pi has talked to on `device`."""
+    try:
+        out = subprocess.run(["ip", "-4", "neigh", "show", "dev", device], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    return {line.split()[0]: line.split()[-1] for line in out.splitlines() if line.strip()}
+
+
+def answers(address, device):
+    """True, False, or None when it cannot be told. A router may ignore pings, but it
+    has to answer ARP to work at all, so that counts as an answer too."""
+    try:
+        done = subprocess.run(["ping", "-n", "-c", "2", "-W", "2", "-I", device, address],
+                              capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if done.returncode == 0:
+        return True
+    if done.returncode != 1 and "nreachable" not in done.stdout + done.stderr:
+        return None   # ping itself failed (1 is "no reply")
+    for _ in range(8):   # the kernel takes a few seconds to re-check an address it knew
+        state = neighbours(device).get(address, "")
+        if state == "REACHABLE":
+            return True
+        if state in ("PERMANENT", "NOARP"):
+            return None   # fixed by hand: says nothing about who is there
+        if state not in ("DELAY", "PROBE"):
+            return False
+        time.sleep(1)
+    return False
+
+
+def others_answer(router, device):
+    """Does any other device on the network answer? Then the Wi-Fi works and it is the
+    router that is away (restarting, updating): nothing to repair here."""
+    known = [address for address in neighbours(device) if address != router and usable(address)]
+    return any(answers(address, device) for address in known[:5])
+
+
+def traffic(device):
+    """The radio's packet counters, for the log: they show whether it went deaf."""
+    counts = []
+    for name in ("rx_packets", "tx_packets", "rx_errors", "tx_errors", "tx_dropped"):
+        try:
+            counts.append(f"{name} {Path('/sys/class/net', device, 'statistics', name).read_text().strip()}")
+        except OSError:
+            pass
+    return ", ".join(counts)
+
+
 def active():
     """[(type, name, device)] of active NetworkManager connections."""
     code, out, _ = nmcli("-t", "-e", "yes", "-f", "TYPE,NAME,DEVICE", "con", "show", "--active")
@@ -242,6 +318,27 @@ def hotspot_clients():
                if line.startswith("10.42.") and re.search(r"REACHABLE|DELAY|PROBE", line))
 
 
+def rejoin_wifi():
+    """Leave and rejoin the access point, keeping the address: the gentlest repair."""
+    local = STATE.parent / f"wpa-rejoin-{os.getpid()}"
+    try:
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.unlink(missing_ok=True)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as control:
+            control.bind(str(local))
+            control.settimeout(5)
+            control.connect(str(WPA_CONTROL))
+            control.send(b"REASSOCIATE")
+            return control.recv(4096).strip() == b"OK"
+    except OSError:
+        return False
+    finally:
+        try:
+            local.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def restart_wifi_driver():
     """Unload and reload the Wi-Fi driver: what a reboot fixed, without the reboot."""
     try:
@@ -299,6 +396,11 @@ class Keeper:
         self.known_at = 0.0
         self.stuck = 0            # retries in a row that joined but got no address
         self.clients = 0          # phones joined to the setup network
+        self.router = None        # (router, device) that has answered since this started
+        self.router_at = 0.0      # when it was last asked
+        self.silent_since = None  # when it stopped answering
+        self.repaired = 0         # repairs tried in this silence: 1 rejoined, 2 driver restarted
+        self.wifi_name = ""       # the saved network in use, to go back to
 
     # --- decisions ---------------------------------------------------------------
 
@@ -417,6 +519,76 @@ class Keeper:
             self.message = f"Could not join {ssid}: check the password and try again"
         self.open_setup()
 
+    # --- connected, but nothing gets through --------------------------------------
+
+    def watch_router(self, now, is_online, ssid):
+        """Repair a Wi-Fi that looks connected but carries nothing (2026-12-31: four
+        hours of it, until someone pulled the plug)."""
+        if self.setup or not is_online and not self.repaired:
+            # The Wi-Fi is plainly gone (not by our own repair): the setup network's job.
+            self.silent_since, self.repaired = None, 0
+            return
+        self.wifi_name = ssid or self.wifi_name
+        if is_online:
+            if self.silent_since is None and self.router_at and now - self.router_at < ROUTER_CHECK:
+                return
+            self.router_at = now
+            route = wifi_router()
+            if not route:
+                self.router, self.silent_since, self.repaired = None, None, 0
+                return
+            answer = answers(*route)
+            if answer is None:
+                return   # cannot tell: never act on that
+            if answer:
+                if self.silent_since is not None:
+                    log(f"the router answers again after {now - self.silent_since:.0f} s"
+                        + (", " + ("rejoining the Wi-Fi", "restarting the Wi-Fi driver")[self.repaired - 1] + " fixed it"
+                           if self.repaired else " by itself"))
+                self.router, self.silent_since, self.repaired = route, None, 0
+                return
+            if route != self.router:
+                self.silent_since, self.repaired = None, 0
+                return   # this router has never answered: silence from it means nothing
+            if self.silent_since is None:
+                self.silent_since = now
+                log(f"Wi-Fi looks connected but the router does not answer ({traffic(route[1])})")
+                return
+        self.repair(now - self.silent_since, now)
+
+    def repair(self, silent, now):
+        step = (SILENT_REJOIN, SILENT_DRIVER, SILENT_REBOOT)[self.repaired]
+        if silent < step or INSTALLING.exists():
+            return
+        device = self.router[1]
+        if others_answer(*self.router):
+            log("the router does not answer but other devices do: the Wi-Fi works, leaving it alone")
+            self.silent_since, self.repaired = now, 0   # look again after another full wait
+            return
+        if self.repaired == 0:
+            self.repaired = 1
+            log(f"nothing on the network answers for {silent:.0f} s ({traffic(device)}): "
+                + ("rejoining the Wi-Fi" if rejoin_wifi() else "could not ask the Wi-Fi to rejoin"))
+        elif self.repaired == 1:
+            self.repaired = 2
+            log(f"still nothing after {silent:.0f} s ({traffic(device)}): restarting the Wi-Fi driver")
+            try:
+                restart_wifi_driver()
+            except (OSError, subprocess.SubprocessError) as exc:
+                log(f"the Wi-Fi driver did not restart: {exc}")
+            self.known = None
+            names = saved() or []
+            result = self.join_saved(sorted(names, key=lambda name: name != self.wifi_name) or [self.wifi_name])
+            log({"ok": "the Wi-Fi is connected again: checking the router",
+                 "no-address": "joined the Wi-Fi but no address came"}.get(result, "the Wi-Fi did not come back"))
+        elif reboot_allowed():
+            log(f"still nothing after {silent:.0f} s and a driver restart: restarting the Pi")
+            reboot()
+            self.silent_since, self.repaired = now, 0   # if it could not, start over
+        else:
+            log("still nothing, and the Pi was restarted for this less than six hours ago: starting over")
+            self.silent_since, self.repaired = now, 0
+
     # --- the setup page ------------------------------------------------------------
 
     def start_portal(self):
@@ -534,7 +706,8 @@ margin:6px 0}}button{{background:#e0561c;color:#fff;border:0;border-radius:6px}}
             except OSError:
                 pass
         is_online, ssid, address = self.status(now)
-        self.offline_since = None if is_online else (self.offline_since or now)
+        # A repair in progress may drop the Wi-Fi: let it finish before setup can open.
+        self.offline_since = None if is_online or self.repaired else (self.offline_since or now)
         # What is saved only matters when there is no network, or setup is open.
         profiles = saved() if self.setup or not is_online or not act else None
         self.clients = hotspot_clients() if self.setup else 0
@@ -553,6 +726,7 @@ margin:6px 0}}button{{background:#e0561c;color:#fff;border:0;border-radius:6px}}
         if action != "stay":
             self.known = None     # the network changed: look again
             is_online, ssid, address = self.status(now)
+        self.watch_router(now, is_online, ssid)
         self.publish(is_online, ssid, address)
         return action, is_online, ssid, address, profiles
 
@@ -570,7 +744,9 @@ def main():
     keeper = Keeper()
     if "--check" in sys.argv:
         action, is_online, ssid, address, profiles = keeper.tick(act=False)
+        route = wifi_router()
         print(json.dumps({"online": is_online, "ssid": ssid, "address": address, "saved": profiles,
+                          "router": route and route[0], "router_answers": answers(*route) if route else None,
                           "default_route": default_route(), "would": action,
                           "note": "stay means leave the network alone"}, indent=2))
         return

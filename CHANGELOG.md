@@ -4,6 +4,14 @@ All notable changes will be recorded here. RackTicker uses Semantic Versioning.
 
 ## Unreleased
 
+- Wi-Fi: RackTicker could stay "connected" for hours while nothing got through: your
+  router still listed it, but it was unreachable and its feeds stopped until it was
+  unplugged. It now checks every minute that the router answers. After three minutes
+  of silence it rejoins the Wi-Fi, after five it restarts the Wi-Fi driver, and after
+  ten it restarts itself (at most once every six hours). An internet outage never
+  triggers this, nor does a router that is away while other devices still answer.
+  Each step is logged: `journalctl -u rackticker-network`.
+
 ## 1.11.4 - 2026-12-15
 
 - Wi-Fi: after a router restart RackTicker could sit on its "RackTicker-Setup" network

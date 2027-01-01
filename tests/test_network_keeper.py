@@ -154,6 +154,235 @@ class StuckAfterSetup(unittest.TestCase):
         self.assertEqual(keeper.decide(1000, False, ["home"]), "retry")
 
 
+class ConnectedButDeaf(unittest.TestCase):
+    """2026-12-31: for four hours the Wi-Fi kept its address and route while not one
+    packet got through, and nothing noticed. Runs the real loop against a pretend radio."""
+
+    def setUp(self):
+        import tempfile
+        names = ("nmcli", "addresses", "default_route", "answers", "neighbours", "rejoin_wifi", "restart_wifi_driver",
+                 "reboot", "hotspot_clients", "STATE", "TIMEZONE_REQUEST", "REBOOT_STATE", "INSTALLING", "QUICK_BOOTS",
+                 "BOOT_ID", "time")
+        self.saved = {name: getattr(KEEPER, name) for name in names}
+        folder = Path(tempfile.mkdtemp())
+        for name in ("STATE", "TIMEZONE_REQUEST", "REBOOT_STATE", "INSTALLING", "QUICK_BOOTS", "BOOT_ID"):
+            setattr(KEEPER, name, folder / name)
+        self.now, self.events = 1000.0, []
+        self.deaf = False            # no packet gets through
+        self.associated = True       # address and route present
+        self.router_up, self.peers = True, {}
+        self.fixed_by = None
+        test = self
+
+        class Clock:
+            sleep = staticmethod(lambda seconds: None)
+            monotonic = staticmethod(lambda: test.now)
+            time = staticmethod(lambda: 1_800_000_000.0 + test.now)
+        KEEPER.time = Clock
+        KEEPER.addresses = lambda: {"wlan0": ["192.168.4.170"]} if self.associated else {}
+        self.route = "default via 192.168.4.1 dev wlan0 proto dhcp metric 600"
+        KEEPER.default_route = lambda: self.route if self.associated else ""
+        KEEPER.neighbours = lambda device: {"192.168.4.1": "FAILED", **self.peers}
+        KEEPER.hotspot_clients = lambda: 0
+
+        def answers(address, device):
+            if self.deaf or not self.associated:
+                return False
+            return self.router_up if address == "192.168.4.1" else address in self.peers
+        KEEPER.answers = answers
+
+        def repair(name):
+            def run():
+                self.events.append((name, self.now - self.start))
+                if self.fixed_by == name:
+                    self.deaf = False
+                return True
+            return run
+        KEEPER.rejoin_wifi, KEEPER.restart_wifi_driver = repair("rejoin"), repair("driver")
+
+        def reboot():
+            self.events.append(("reboot", self.now - self.start))
+            KEEPER.REBOOT_STATE.write_text(str(KEEPER.time.time()))
+        KEEPER.reboot = reboot
+
+        def nmcli(*args, timeout=45):
+            if "--active" in args:
+                return 0, "802-11-wireless:home:wlan0" if self.associated else "", ""
+            if "--wait" in args:
+                return (0, "", "") if self.associated else (4, "", "Error: Connection activation failed")
+            return 0, "802-11-wireless:old\n802-11-wireless:home", ""
+        KEEPER.nmcli = nmcli
+        self.keeper = KEEPER.Keeper()
+        self.keeper.open_setup = lambda: (self.events.append(("setup", self.now - self.start)), setattr(self.keeper, "setup", True))
+        self.start = self.now
+        self.run_for(300)
+        self.assertEqual(self.events, [])
+        self.start = self.now
+
+    def tearDown(self):
+        for name, value in self.saved.items():
+            setattr(KEEPER, name, value)
+
+    def run_for(self, seconds):
+        for _ in range(int(seconds // KEEPER.TICK)):
+            self.now += KEEPER.TICK
+            self.keeper.tick()
+
+    def names(self):
+        return [name for name, _ in self.events]
+
+    def test_a_deaf_radio_is_rejoined_then_reloaded_then_rebooted(self):
+        self.deaf = True
+        self.run_for(700)
+        self.assertEqual(self.names(), ["rejoin", "driver", "reboot"])
+        self.assertLessEqual(self.events[0][1], 260)
+        self.assertLessEqual(self.events[-1][1], 680)
+
+    def test_it_stops_at_the_first_repair_that_works(self):
+        for repair, expected in (("rejoin", ["rejoin"]), ("driver", ["rejoin", "driver"])):
+            self.events, self.deaf, self.fixed_by = [], True, repair
+            self.run_for(3600)
+            self.assertEqual(self.names(), expected)
+            self.assertIsNone(self.keeper.silent_since)
+            self.assertEqual(self.keeper.repaired, 0)
+
+    def test_a_short_silence_is_left_alone(self):
+        self.deaf = True
+        self.run_for(170)
+        self.deaf = False
+        self.run_for(600)
+        self.assertEqual(self.events, [])
+
+    def test_a_router_that_is_away_while_others_answer_is_left_alone(self):
+        self.router_up, self.peers = False, {"192.168.4.177": "STALE"}
+        self.run_for(4 * 3600)
+        self.assertEqual(self.events, [])
+
+    def test_a_router_that_never_answered_is_left_alone(self):
+        self.keeper = KEEPER.Keeper()
+        self.deaf = True
+        self.run_for(4 * 3600)
+        self.assertEqual(self.events, [])
+
+    def test_not_knowing_never_repairs(self):
+        KEEPER.answers = lambda address, device: None
+        self.run_for(4 * 3600)
+        self.assertEqual(self.events, [])
+
+    def test_a_cable_in_use_means_hands_off(self):
+        self.route += "\ndefault via 192.168.4.1 dev eth0 metric 100"
+        self.deaf = True
+        self.run_for(3600)
+        self.assertEqual(self.events, [])
+
+    def test_wifi_plainly_gone_is_the_setup_networks_job(self):
+        self.associated = False
+        self.run_for(310)
+        self.assertEqual(self.names(), ["setup"])
+
+    def test_a_driver_restart_that_loses_the_wifi_still_ends_in_a_reboot(self):
+        reload = KEEPER.restart_wifi_driver
+        KEEPER.restart_wifi_driver = lambda: (reload(), setattr(self, "associated", False))
+        self.deaf = True
+        self.run_for(700)
+        self.assertEqual(self.names(), ["rejoin", "driver", "reboot"])
+
+    def test_a_driver_that_will_not_unload_still_ends_in_a_reboot(self):
+        import subprocess
+
+        def stuck():
+            self.events.append(("driver", self.now))
+            raise subprocess.TimeoutExpired("modprobe", 30)
+        KEEPER.restart_wifi_driver = stuck
+        self.deaf = True
+        self.run_for(700)
+        self.assertEqual(self.names(), ["rejoin", "driver", "reboot"])
+
+    def test_one_reboot_in_six_hours_and_setup_opens_if_the_wifi_is_lost(self):
+        KEEPER.REBOOT_STATE.write_text(str(KEEPER.time.time()))
+        self.deaf = True
+        self.run_for(5 * 3600)
+        self.assertNotIn("reboot", self.names())
+        self.assertGreater(self.names().count("driver"), 5)   # keeps trying
+        self.run_for(2 * 3600)
+        self.assertEqual(self.names().count("reboot"), 1)
+        self.events.clear()
+        self.associated = False
+        self.run_for(1800)
+        self.assertEqual(self.names()[-1], "setup")
+
+    def test_an_update_being_installed_is_not_interrupted(self):
+        KEEPER.INSTALLING.write_text("")
+        self.deaf = True
+        self.run_for(1200)
+        self.assertEqual(self.events, [])
+
+
+class AskingTheRouter(unittest.TestCase):
+    def setUp(self):
+        self.saved = {name: getattr(KEEPER, name) for name in ("subprocess", "neighbours", "time", "default_route")}
+        self.sent, self.states = [], ["FAILED"]
+        self.result = (1, "")
+        import subprocess, types
+
+        def run(args, **kwargs):
+            self.sent.append(args)
+            if isinstance(self.result, Exception):
+                raise self.result
+            return types.SimpleNamespace(returncode=self.result[0], stdout=self.result[1], stderr="")
+        KEEPER.subprocess = types.SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired)
+        KEEPER.time = types.SimpleNamespace(sleep=lambda seconds: None)
+        KEEPER.neighbours = lambda device: {"192.168.4.1": self.states.pop(0) if len(self.states) > 1 else self.states[0]}
+
+    def tearDown(self):
+        for name, value in self.saved.items():
+            setattr(KEEPER, name, value)
+
+    def ask(self):
+        return KEEPER.answers("192.168.4.1", "wlan0")
+
+    def test_ping_and_arp(self):
+        self.result = (0, "")
+        self.assertIs(self.ask(), True)
+        self.result = (1, "")                 # ignores pings, still answers ARP
+        self.states = ["DELAY", "PROBE", "REACHABLE"]
+        self.assertIs(self.ask(), True)
+        self.states = ["DELAY", "PROBE", "FAILED"]
+        self.assertIs(self.ask(), False)
+        self.result = FileNotFoundError("ping")
+        self.assertIsNone(self.ask())
+        self.result = (2, "ping: bad option")
+        self.assertIsNone(self.ask())
+
+    def test_only_a_wifi_router_counts(self):
+        for route, expected in (("default via 192.168.4.1 dev wlan0 metric 600", ("192.168.4.1", "wlan0")),
+                                ("default via 192.168.4.1 dev eth0", None), ("default dev tun0 scope link", None), ("", None)):
+            KEEPER.default_route = lambda: route
+            self.assertEqual(KEEPER.wifi_router(), expected)
+
+    def test_rejoin_asks_wpa_supplicant(self):
+        import socket, tempfile, threading
+        folder = Path(tempfile.mkdtemp(dir="/tmp"))
+        saved = KEEPER.WPA_CONTROL, KEEPER.STATE
+        KEEPER.WPA_CONTROL, KEEPER.STATE = folder / "wlan0", folder / "run" / "network.json"
+        self.assertFalse(KEEPER.rejoin_wifi())   # nobody there
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        server.bind(str(KEEPER.WPA_CONTROL))
+        heard = []
+
+        def serve():
+            data, sender = server.recvfrom(64)
+            heard.append(data)
+            server.sendto(b"OK\n", sender)
+        threading.Thread(target=serve, daemon=True).start()
+        try:
+            self.assertTrue(KEEPER.rejoin_wifi())
+            self.assertEqual(heard, [b"REASSOCIATE"])
+        finally:
+            server.close()
+            KEEPER.WPA_CONTROL, KEEPER.STATE = saved
+
+
 class HotspotClients(unittest.TestCase):
     def test_counts_stations_from_wpa_supplicant(self):
         import os, socket, tempfile, threading
@@ -183,14 +412,19 @@ class KeeperCost(unittest.TestCase):
     def setUp(self):
         import tempfile
         self.saved = {name: getattr(KEEPER, name) for name in
-                      ("addresses", "default_route", "nmcli", "STATE", "TIMEZONE_REQUEST")}
+                      ("addresses", "default_route", "nmcli", "answers", "STATE", "TIMEZONE_REQUEST")}
         self.monotonic = KEEPER.time.monotonic
         folder = Path(tempfile.mkdtemp())
         KEEPER.STATE, KEEPER.TIMEZONE_REQUEST = folder / "network.json", folder / "timezone"
         self.address = "192.168.4.170"
         KEEPER.addresses = lambda: {"wlan0": [self.address]}
         KEEPER.default_route = lambda: "default via 192.168.4.1 dev wlan0"
-        self.calls = []
+        self.calls, self.asked = [], 0
+
+        def answers(address, device):
+            self.asked += 1
+            return True
+        KEEPER.answers = answers
 
         def nmcli(*args, timeout=45):
             self.calls.append(args)
@@ -212,6 +446,7 @@ class KeeperCost(unittest.TestCase):
             KEEPER.time.monotonic = lambda second=second: 1000.0 + second
             keeper.tick()
         self.assertEqual(len(self.calls), 1)          # once, not three times a tick
+        self.assertEqual(self.asked, 5)               # and the router once a minute
         self.assertEqual(json.loads(KEEPER.STATE.read_text())["ssid"], "home")
         self.address = "192.168.4.99"                 # a new address: ask again
         keeper.tick()

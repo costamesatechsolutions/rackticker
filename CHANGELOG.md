@@ -4,6 +4,8 @@ All notable changes will be recorded here. RackTicker uses Semantic Versioning.
 
 ## Unreleased
 
+## 1.11.5 - 2026-12-31
+
 - Wi-Fi: RackTicker could stay "connected" for hours while nothing got through: your
   router still listed it, but it was unreachable and its feeds stopped until it was
   unplugged. It now checks every minute that the router answers. After three minutes
